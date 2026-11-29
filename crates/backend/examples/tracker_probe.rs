@@ -1,11 +1,12 @@
-//! Runs a tracker against a live DOMjudge and prints each change.
+//! Runs a tracker and the event feed against a live DOMjudge and prints each
+//! change.
 //!
 //! Reads the connection from `DJ_URL`, `DJ_USER`, `DJ_PASSWORD` and
 //! `DJ_CONTEST`. Try `just dj-solve fltcmp`, `just dj-down` and `just dj-up`
 //! while it runs.
 
 use anyhow::Context;
-use bode_backend::{domjudge::Config, store::Store, tracker::Tracker};
+use bode_backend::{domjudge::Config, event_feed, store::Store, tracker::Tracker};
 use bode_core::snapshot::Snapshot;
 use std::{env, sync::Arc};
 use tempfile::tempdir;
@@ -18,11 +19,13 @@ async fn main() -> anyhow::Result<()> {
         .context("opening store")?;
     store.set_domjudge_config(&load_env()?).await?;
 
-    let tracker = Arc::new(Tracker::new(store));
+    let tracker = Arc::new(Tracker::new(store.clone()));
     // Subscribe before the tracker starts, so the first snapshot isn't missed.
     let mut rx = tracker.subscribe();
     let runner = Arc::clone(&tracker);
     tokio::spawn(async move { runner.run().await });
+    let follower = Arc::clone(&tracker);
+    tokio::spawn(async move { event_feed::follow(&store, &follower).await });
 
     let mut prev = Snapshot::default();
     while rx.changed().await.is_ok() {

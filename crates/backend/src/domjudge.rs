@@ -5,6 +5,11 @@ use serde::de::DeserializeOwned;
 use std::fmt;
 use std::time::Duration;
 
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// The event feed sends a keep-alive every 10 seconds.
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
+
 #[derive(Clone, PartialEq)]
 pub struct Config {
     pub base_url: String,
@@ -31,10 +36,11 @@ pub struct Client {
 }
 
 impl Client {
-    /// Requests time out after 5 seconds.
+    // No total timeout here: it would cut off the event feed.
     pub fn new(config: Config) -> Result<Self, reqwest::Error> {
         let http = reqwest::Client::builder()
-            .timeout(Duration::from_secs(5))
+            .connect_timeout(CONNECT_TIMEOUT)
+            .read_timeout(READ_TIMEOUT)
             .build()?;
         Ok(Client { http, config })
     }
@@ -56,6 +62,7 @@ impl Client {
 
     async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, reqwest::Error> {
         self.request(Method::GET, path)
+            .timeout(REQUEST_TIMEOUT)
             .send()
             .await?
             .error_for_status()?
@@ -88,9 +95,18 @@ impl Client {
     /// One-way in Bode for now, though DOMjudge `main` also has `/undone`.
     pub async fn mark_balloon_delivered(&self, balloon_id: u32) -> Result<(), reqwest::Error> {
         self.request(Method::POST, &format!("balloons/{balloon_id}/done"))
+            .timeout(REQUEST_TIMEOUT)
             .send()
             .await?
             .error_for_status()?;
         Ok(())
+    }
+
+    /// A response that never ends: one line per event.
+    pub async fn open_event_feed(&self) -> Result<reqwest::Response, reqwest::Error> {
+        self.request(Method::GET, "event-feed")
+            .send()
+            .await?
+            .error_for_status()
     }
 }

@@ -85,7 +85,7 @@ pub async fn refresh(store: &Store) -> Snapshot {
 }
 
 /// A client for the stored connection, `None` if there is none.
-async fn client(store: &Store) -> anyhow::Result<Option<Client>> {
+pub(crate) async fn client(store: &Store) -> anyhow::Result<Option<Client>> {
     let Some(config) = store
         .domjudge_config()
         .await
