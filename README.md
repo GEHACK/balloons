@@ -32,6 +32,7 @@ A local DOMjudge with a judgehost runs in Docker (`dev/domjudge/`):
 ```sh
 just dj-up                  # start it; prints the admin password
 just dj-solve hello         # submit a correct solution, which creates a balloon
+just dj-restart             # restart the contest from now, without submissions
 just dj-down                # stop it (just dj-reset also wipes its database)
 ```
 
