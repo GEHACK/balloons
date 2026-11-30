@@ -1,4 +1,4 @@
-//! Toasts: short notifications at the bottom of the screen. Render a
+//! Toasts: short notifications at the top right of the screen. Render a
 //! [`ToastHost`] once around the app, then use [`use_toasts`] anywhere below it.
 
 use dioxus::core::{Runtime, current_scope_id};
@@ -101,7 +101,7 @@ pub fn ToastHost(children: Element) -> Element {
 
     rsx! {
         {children}
-        div { class: "fixed inset-x-0 bottom-0 flex flex-col items-center gap-2 p-4",
+        div { class: "pointer-events-none fixed inset-x-0 top-0 z-50 flex flex-col items-end gap-2 p-4",
             for toast in toasts.list.read().iter().cloned() {
                 ToastView { key: "{toast.id}", toast, toasts }
             }
@@ -122,7 +122,7 @@ fn ToastView(toast: Toast, toasts: Toasts) -> Element {
     let id = toast.id;
 
     rsx! {
-        div { class: "flex w-full max-w-xl items-center gap-3 rounded-lg px-4 py-3 shadow-lg {colors}",
+        div { class: "pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-lg px-4 py-3 shadow-lg {colors}",
             role: if toast.kind == Kind::Error { "alert" } else { "status" },
             span { class: "flex-1", "{toast.message}" }
             button {

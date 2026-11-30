@@ -33,7 +33,7 @@ pub fn Balloons() -> Element {
     balloons.sort_by_key(|b| (b.done, b.id));
 
     rsx! {
-        main { class: "mx-auto flex max-w-xl flex-col gap-3 p-4 pb-24",
+        main { class: "mx-auto flex max-w-xl flex-col gap-3 p-4",
             h1 { class: "text-2xl font-bold", "Balloons" }
             match snapshot.status {
                 DomjudgeStatus::Unconfigured => rsx! { Banner { "No DOMjudge connection configured." } },
