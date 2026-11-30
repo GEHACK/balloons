@@ -15,6 +15,7 @@ fn dj_balloon(id: u32, team_id: &str, team: &str, problem: &str) -> domjudge::Ba
         },
         team: team.to_string(),
         team_id: team_id.to_string(),
+        location: Some("R1".to_string()),
         done: false,
     }
 }
@@ -53,6 +54,7 @@ fn converts_all_fields() {
             problem_rgb: "#ff0000".to_string(),
             team_id: "41".to_string(),
             team_name: "Team DOMjudge".to_string(),
+            location: Some("R1".to_string()),
             done: true,
             first_solve: false,
         }]

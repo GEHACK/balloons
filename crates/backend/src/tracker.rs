@@ -8,6 +8,7 @@ use bode_core::{
 };
 use std::time::Duration;
 use tokio::sync::{Notify, watch};
+use tokio_stream::wrappers::WatchStream;
 
 /// How often to refresh without a trigger. Only a safety net: the triggers
 /// (event feed, deliveries, print jobs) are the fast path.
@@ -34,6 +35,17 @@ impl Tracker {
         self.sender.subscribe()
     }
 
+    /// The latest published snapshot.
+    pub fn snapshot(&self) -> Snapshot {
+        self.sender.borrow().clone()
+    }
+
+    /// The current snapshot, then every change. A slow reader skips straight
+    /// to the latest one.
+    pub fn updates(&self) -> WatchStream<Snapshot> {
+        WatchStream::new(self.sender.subscribe())
+    }
+
     /// Asks for a refresh. Calls made during a refresh collapse into one.
     pub fn trigger_refresh(&self) {
         self.refresh_requested.notify_one();
@@ -53,16 +65,21 @@ impl Tracker {
         }
     }
 
-    /// Marks the balloon done in DOMjudge, then triggers a refresh so every
-    /// subscriber sees it.
-    pub async fn mark_delivered(&self, balloon_id: u32) -> anyhow::Result<()> {
+    /// Marks the balloon delivered (or undoes that) in DOMjudge, then triggers
+    /// a refresh so every subscriber sees it.
+    pub async fn set_delivered(&self, balloon_id: u32, delivered: bool) -> anyhow::Result<()> {
         let client = client(&self.store)
             .await?
             .context("DOMjudge connection not configured")?;
+        let what = if delivered {
+            "delivered"
+        } else {
+            "undelivered"
+        };
         client
-            .mark_balloon_delivered(balloon_id)
+            .set_balloon_delivered(balloon_id, delivered)
             .await
-            .with_context(|| format!("marking balloon {balloon_id} delivered"))?;
+            .with_context(|| format!("marking balloon {balloon_id} {what}"))?;
         self.trigger_refresh();
         Ok(())
     }

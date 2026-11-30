@@ -16,6 +16,8 @@ pub struct Balloon {
     /// External team id, the same as in `/teams`.
     #[serde(rename = "teamid")]
     pub team_id: String,
+    /// The team's room or seat as set in DOMjudge, `null` when unset.
+    pub location: Option<String>,
     pub done: bool,
 }
 

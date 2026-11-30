@@ -92,9 +92,14 @@ impl Client {
         self.get("state").await
     }
 
-    /// One-way in Bode for now, though DOMjudge `main` also has `/undone`.
-    pub async fn mark_balloon_delivered(&self, balloon_id: u32) -> Result<(), reqwest::Error> {
-        self.request(Method::POST, &format!("balloons/{balloon_id}/done"))
+    /// `/undone` is on DOMjudge `main`, but missing from older `bleeding` images.
+    pub async fn set_balloon_delivered(
+        &self,
+        balloon_id: u32,
+        delivered: bool,
+    ) -> Result<(), reqwest::Error> {
+        let action = if delivered { "done" } else { "undone" };
+        self.request(Method::POST, &format!("balloons/{balloon_id}/{action}"))
             .timeout(REQUEST_TIMEOUT)
             .send()
             .await?

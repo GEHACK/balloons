@@ -8,6 +8,7 @@ fn balloon(id: u32) -> Balloon {
         problem_rgb: "#ff0000".to_string(),
         team_id: "exteam".to_string(),
         team_name: "Example team".to_string(),
+        location: None,
         done: false,
         first_solve: false,
     }

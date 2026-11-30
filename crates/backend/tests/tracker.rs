@@ -9,6 +9,7 @@ use bode_core::snapshot::DomjudgeStatus;
 use common::fresh_store;
 use std::{sync::Arc, time::Duration};
 use tokio::time::timeout;
+use tokio_stream::StreamExt;
 
 /// Nothing listens on port 1, so the connection is refused right away.
 async fn configure_unreachable(store: &Store) {
@@ -77,11 +78,11 @@ async fn running_tracker_publishes_error_for_unreachable_domjudge() {
 }
 
 #[tokio::test]
-async fn mark_delivered_without_connection_fails() {
+async fn set_delivered_without_connection_fails() {
     let (store, _dir) = fresh_store().await;
     let tracker = Tracker::new(store);
 
-    let err = tracker.mark_delivered(1).await.unwrap_err();
+    let err = tracker.set_delivered(1, true).await.unwrap_err();
     assert!(
         format!("{err:#}").contains("not configured"),
         "unexpected error: {err:#}"
@@ -89,14 +90,58 @@ async fn mark_delivered_without_connection_fails() {
 }
 
 #[tokio::test]
-async fn mark_delivered_on_unreachable_domjudge_fails() {
+async fn set_delivered_on_unreachable_domjudge_fails() {
     let (store, _dir) = fresh_store().await;
     configure_unreachable(&store).await;
     let tracker = Tracker::new(store);
 
-    let err = tracker.mark_delivered(1).await.unwrap_err();
+    let err = tracker.set_delivered(1, true).await.unwrap_err();
     assert!(
         format!("{err:#}").contains("marking balloon 1 delivered"),
         "unexpected error: {err:#}"
     );
+}
+
+#[tokio::test]
+async fn set_undelivered_on_unreachable_domjudge_fails() {
+    let (store, _dir) = fresh_store().await;
+    configure_unreachable(&store).await;
+    let tracker = Tracker::new(store);
+
+    let err = tracker.set_delivered(1, false).await.unwrap_err();
+    assert!(
+        format!("{err:#}").contains("marking balloon 1 undelivered"),
+        "unexpected error: {err:#}"
+    );
+}
+
+#[tokio::test]
+async fn updates_start_with_the_current_snapshot() {
+    let (store, _dir) = fresh_store().await;
+    let tracker = Tracker::new(store);
+
+    let first = tracker.updates().next().await.unwrap();
+    assert_eq!(first.status, DomjudgeStatus::Unconfigured);
+}
+
+#[tokio::test]
+async fn updates_follow_the_running_tracker() {
+    let (store, _dir) = fresh_store().await;
+    configure_unreachable(&store).await;
+    let tracker = Arc::new(Tracker::new(store));
+    let mut updates = tracker.updates();
+
+    let runner = Arc::clone(&tracker);
+    tokio::spawn(async move { runner.run().await });
+
+    let error = async {
+        while let Some(snapshot) = updates.next().await {
+            if matches!(snapshot.status, DomjudgeStatus::Error(_)) {
+                return;
+            }
+        }
+    };
+    timeout(Duration::from_secs(10), error)
+        .await
+        .expect("no error snapshot within 10 seconds");
 }

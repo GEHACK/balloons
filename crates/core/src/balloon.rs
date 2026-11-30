@@ -2,10 +2,11 @@
 
 use crate::domjudge;
 use crate::settings::GroupFilters;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Balloon {
     pub id: u32,
     pub problem_label: String,
@@ -13,6 +14,7 @@ pub struct Balloon {
     pub team_id: String,
     /// Without DOMjudge's `"<team id>: "` prefix.
     pub team_name: String,
+    pub location: Option<String>,
     pub done: bool,
     /// Always `false` for now, see "First-solve race" in the README.
     pub first_solve: bool,
@@ -59,6 +61,7 @@ fn to_balloon(balloon: domjudge::Balloon) -> Balloon {
         problem_rgb: balloon.contest_problem.rgb,
         team_id: balloon.team_id,
         team_name: strip_label(&balloon.team).to_string(),
+        location: balloon.location,
         done: balloon.done,
         first_solve: first_solve(),
     }

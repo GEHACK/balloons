@@ -15,7 +15,8 @@ fn balloon_deserializes() {
       "done": false
     }"##;
     let b: Balloon = serde_json::from_str(json).unwrap();
-    assert_eq!(b.balloon_id, 41)
+    assert_eq!(b.balloon_id, 41);
+    assert_eq!(b.location.as_deref(), Some("Room 2, seat 14"))
 }
 
 #[test]

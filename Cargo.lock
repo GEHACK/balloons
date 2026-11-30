@@ -271,7 +271,13 @@ dependencies = [
 name = "bode"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "bode-backend",
+ "bode-core",
  "dioxus",
+ "gloo-timers",
+ "tokio",
+ "tokio-stream",
 ]
 
 [[package]]
@@ -285,6 +291,7 @@ dependencies = [
  "sqlx",
  "tempfile",
  "tokio",
+ "tokio-stream",
 ]
 
 [[package]]

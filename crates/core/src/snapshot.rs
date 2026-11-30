@@ -1,9 +1,10 @@
 //! The state Bode shows, as one value.
 
 use crate::balloon::Balloon;
+use serde::{Deserialize, Serialize};
 
 /// Everything Bode knows at one moment, published after each refresh.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Snapshot {
     pub balloons: Vec<Balloon>,
     pub frozen: bool,
@@ -11,7 +12,7 @@ pub struct Snapshot {
 }
 
 /// How the last attempt to reach DOMjudge went.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub enum DomjudgeStatus {
     /// No DOMjudge connection stored yet.
     #[default]
