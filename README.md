@@ -60,9 +60,16 @@ Where the pending submissions could come from:
 
 Either way, the tracker's design stays: the refresh is the source of truth, and the event-feed task only gains a second job.
 
+## Should-haves
+
+Not needed for a first contest, but wanted:
+
+- **Connection self-test** on the settings page. Saving now only checks the form, so a wrong password or contest id shows up later as an error on the balloons page. The test would report, check by check: DOMjudge reachable, credentials accepted, the user has balloon access, the contest exists, and the version has `/undone`.
+- **Contest id.** It's typed by hand now. DOMjudge may pick the active contest itself when none is given; look into whether Bode can rely on that, or offer `/contests` as a choice.
+
 ## Configuration
 
-The DOMjudge connection, group filters, printers, contest timezone, scan URL and loom URL are set in the web UI and stored in SQLite. Only what's needed before the database opens comes from the environment (see `.env.example`):
+The DOMjudge connection, group filters, printers, contest timezone, scan URL and loom integration are set in the web UI and stored in SQLite. Loom is optional and off by default: when on, tickets get the team's map and print jobs without a team name are looked up by IP; when off or unreachable, tickets print without a map and print jobs fall back to the IP. Only what's needed before the database opens comes from the environment (see `.env.example`):
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
