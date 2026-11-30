@@ -8,18 +8,22 @@ use std::sync::Arc;
 
 pub fn run(app: fn() -> Element) -> anyhow::Result<()> {
     let runtime = tokio::runtime::Runtime::new()?;
-    let tracker = runtime.block_on(start_tracker())?;
+    let (store, tracker) = runtime.block_on(start())?;
 
     // `serve` calls this again on every hot reload, so it must stay cheap: the
     // tracker is started once, above, and only shared here.
     let _guard = runtime.enter();
     dioxus::serve(move || {
-        let tracker = Arc::clone(&tracker);
-        async move { Ok(dioxus::server::router(app).layer(Extension(tracker))) }
+        let (store, tracker) = (store.clone(), Arc::clone(&tracker));
+        async move {
+            Ok(dioxus::server::router(app)
+                .layer(Extension(store))
+                .layer(Extension(tracker)))
+        }
     })
 }
 
-async fn start_tracker() -> anyhow::Result<Arc<Tracker>> {
+async fn start() -> anyhow::Result<(Store, Arc<Tracker>)> {
     let path = std::env::var("STATE_DB").unwrap_or_else(|_| "bode.db".to_string());
     let store = Store::open(&path)
         .await
@@ -28,8 +32,8 @@ async fn start_tracker() -> anyhow::Result<Arc<Tracker>> {
 
     let runner = Arc::clone(&tracker);
     tokio::spawn(async move { runner.run().await });
-    let follower = Arc::clone(&tracker);
-    tokio::spawn(async move { event_feed::follow(&store, &follower).await });
+    let (follower, feed_store) = (Arc::clone(&tracker), store.clone());
+    tokio::spawn(async move { event_feed::follow(&feed_store, &follower).await });
 
-    Ok(tracker)
+    Ok((store, tracker))
 }

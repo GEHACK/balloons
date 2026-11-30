@@ -7,12 +7,14 @@ mod views;
 
 use components::ToastHost;
 use dioxus::prelude::*;
-use views::Balloons;
+use views::{Balloons, Settings};
 
 #[derive(Debug, Clone, Routable, PartialEq)]
 enum Route {
     #[route("/")]
     Balloons {},
+    #[route("/settings")]
+    Settings {},
 }
 
 const FAVICON: Asset = asset!("/assets/favicon.ico");

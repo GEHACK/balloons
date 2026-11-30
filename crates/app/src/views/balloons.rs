@@ -1,5 +1,5 @@
 use crate::components::{BalloonCard, use_toasts};
-use crate::{api, live::use_live_snapshot};
+use crate::{Route, api, live::use_live_snapshot};
 use bode_core::{balloon::Balloon, snapshot::DomjudgeStatus};
 use dioxus::prelude::*;
 
@@ -12,7 +12,7 @@ pub fn Balloons() -> Element {
     let set_delivered = move |balloon: Balloon, delivered: bool| {
         let request = async move {
             if let Err(e) = api::set_delivered(balloon.id, delivered).await {
-                toasts.error(e.to_string());
+                toasts.error(api::error_message(&e));
             }
         };
         if delivered {
@@ -34,9 +34,17 @@ pub fn Balloons() -> Element {
 
     rsx! {
         main { class: "mx-auto flex max-w-xl flex-col gap-3 p-4",
-            h1 { class: "text-2xl font-bold", "Balloons" }
+            header { class: "flex items-baseline justify-between",
+                h1 { class: "text-2xl font-bold", "Balloons" }
+                Link { class: "text-blue-700 hover:underline", to: Route::Settings {}, "Settings" }
+            }
             match snapshot.status {
-                DomjudgeStatus::Unconfigured => rsx! { Banner { "No DOMjudge connection configured." } },
+                DomjudgeStatus::Unconfigured => rsx! {
+                    Banner {
+                        "No DOMjudge connection configured. "
+                        Link { class: "font-semibold underline", to: Route::Settings {}, "Set it up" }
+                    }
+                },
                 DomjudgeStatus::Error(e) => rsx! { Banner { "DOMjudge: {e}" } },
                 DomjudgeStatus::Ok => rsx! {},
             }

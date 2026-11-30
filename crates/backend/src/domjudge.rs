@@ -1,5 +1,7 @@
 //! Client for the DOMjudge REST API.
 
+use anyhow::Context;
+use bode_core::settings::DomjudgeConnection;
 use reqwest::Method;
 use serde::de::DeserializeOwned;
 use std::fmt;
@@ -16,6 +18,38 @@ pub struct Config {
     pub user: String,
     pub password: String,
     pub contest_id: String,
+}
+
+impl Config {
+    /// The config after a save on the settings page. An empty or missing
+    /// `password` keeps the current one, so it never has to go to the browser.
+    pub fn from_settings(
+        connection: DomjudgeConnection,
+        password: Option<String>,
+        current: Option<&Config>,
+    ) -> anyhow::Result<Config> {
+        let connection = connection.normalized();
+        connection.validate().map_err(anyhow::Error::msg)?;
+        let password = match password.filter(|p| !p.is_empty()) {
+            Some(new) => new,
+            None => current.context("The password is empty.")?.password.clone(),
+        };
+        Ok(Config {
+            base_url: connection.base_url,
+            user: connection.user,
+            password,
+            contest_id: connection.contest_id,
+        })
+    }
+
+    /// What the settings page may see: everything except the password.
+    pub fn connection(&self) -> DomjudgeConnection {
+        DomjudgeConnection {
+            base_url: self.base_url.clone(),
+            user: self.user.clone(),
+            contest_id: self.contest_id.clone(),
+        }
+    }
 }
 
 // Written by hand so the password never ends up in logs or test output.
