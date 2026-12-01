@@ -38,6 +38,16 @@ just dj-down                # stop it (just dj-reset also wipes its database)
 
 It serves http://localhost:12345 with DOMjudge's demo contest (`demo`), problems `hello`, `fltcmp` and `boolfind`, and team `exteam`. It runs DOMjudge's `bleeding` images (built from DOMjudge main), the version Bode targets: release 9.0.1 still identifies teams in `/balloons` by internal number instead of the external id `/teams` uses. Undoing a delivery needs `POST /balloons/{id}/undone`, added to DOMjudge main on 2026-09-19: the published `bleeding` image predates it, so undo answers 404 locally, and the contest's DOMjudge must be built from a later commit. The images are amd64-only, so on Apple Silicon they run emulated and judging takes a few seconds.
 
+A fake printer ([printer-mock](https://github.com/LuukBlankenstijn/printer-mock), `dev/printer-mock/`) shows what would have been printed:
+
+```sh
+just printer-up             # start it; captured jobs on http://localhost:8081
+just printer-test           # send a test receipt
+just printer-down           # stop it (just printer-reset also deletes the jobs)
+```
+
+It takes ESC/POS on `localhost:9100` and IPP on `ipp://localhost:6310/printers/SinkPrinter`, and renders raster images and cuts but none of a real printer's quirks: test tickets on the contest printer too.
+
 ## Open problems
 
 ### First-solve race

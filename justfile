@@ -87,3 +87,25 @@ dj-down:
 dj-reset:
     {{dj}} --profile judge down -v
     rm -f dev/domjudge/.env
+
+printer := "docker compose -f dev/printer-mock/compose.yaml"
+
+# Start the fake printer (jobs on http://localhost:8081, ESC/POS on :9100, IPP on :6310)
+printer-up:
+    {{printer}} up -d --build
+    @echo "jobs:   http://localhost:8081"
+    @echo "escpos: localhost:9100"
+    @echo "ipp:    ipp://localhost:6310/printers/SinkPrinter"
+
+# Send a short ESC/POS test receipt to the fake printer
+printer-test:
+    @printf '\033@\033a\001\033E\001Bode test print\033E\000\n%s\n\n\n\035V\001' "$(date '+%H:%M:%S')" | nc -w 2 localhost 9100
+    @echo "sent; see http://localhost:8081"
+
+# Stop the fake printer (keeps its captured jobs)
+printer-down:
+    {{printer}} down
+
+# Stop the fake printer and delete its captured jobs
+printer-reset:
+    {{printer}} down -v

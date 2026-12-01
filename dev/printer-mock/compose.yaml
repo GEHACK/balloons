@@ -1,0 +1,23 @@
+# Fake printer for developing Bode: shows what would have been printed.
+# Start with `just printer-up`. Not for production.
+#
+# Built from source (there is no published image), pinned to a commit so an
+# upstream change can't break this setup. Host ports avoid Bode/dx (8080) and
+# macOS's own CUPS (631).
+
+name: bode-printer-mock
+
+services:
+  printer:
+    build: https://github.com/LuukBlankenstijn/printer-mock.git#18d299c40e73b832e1e247e6e0839d90b1b3e44e
+    ports:
+      - 8081:8080 # web UI with the captured jobs
+      - 9100:9100 # ESC/POS raw TCP
+      - 6310:631 # IPP, queue SinkPrinter
+    volumes:
+      - ipp-jobs:/var/spool/cups-pdf/jobs
+      - escpos-jobs:/var/spool/escpos-jobs
+
+volumes:
+  ipp-jobs:
+  escpos-jobs:
