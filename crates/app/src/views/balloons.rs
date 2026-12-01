@@ -1,4 +1,4 @@
-use crate::components::{BalloonCard, use_toasts};
+use crate::components::{BalloonCard, ScanBox, use_toasts};
 use crate::{Route, api, live::use_live_snapshot};
 use bode_core::{balloon::Balloon, snapshot::DomjudgeStatus};
 use dioxus::prelude::*;
@@ -30,6 +30,7 @@ pub fn Balloons() -> Element {
         return rsx! {};
     };
     let mut balloons = snapshot.balloons;
+    let scannable = balloons.clone();
     balloons.sort_by_key(|b| (b.done, b.id));
 
     rsx! {
@@ -38,6 +39,7 @@ pub fn Balloons() -> Element {
                 h1 { class: "text-2xl font-bold", "Balloons" }
                 Link { class: "text-blue-700 hover:underline", to: Route::Settings {}, "Settings" }
             }
+            ScanBox { balloons: scannable }
             match snapshot.status {
                 DomjudgeStatus::Unconfigured => rsx! {
                     Banner {

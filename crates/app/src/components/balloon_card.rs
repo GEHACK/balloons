@@ -5,17 +5,12 @@ use dioxus::prelude::*;
 /// for: `true` to deliver, `false` to undo.
 #[component]
 pub fn BalloonCard(balloon: Balloon, on_set_delivered: EventHandler<bool>) -> Element {
-    let text = text_color(&balloon.problem_rgb);
     let location = balloon.location.as_deref().unwrap_or("no location");
 
     rsx! {
         div { class: "flex items-center gap-4 rounded-lg border border-gray-200 bg-white p-4 shadow-sm",
             class: if balloon.done { "opacity-60" },
-            div {
-                class: "flex size-14 shrink-0 items-center justify-center rounded-full text-2xl font-bold",
-                style: "background-color: {balloon.problem_rgb}; color: {text}",
-                "{balloon.problem_label}"
-            }
+            BalloonCircle { balloon: balloon.clone() }
             div { class: "min-w-0 flex-1",
                 div { class: "flex items-center gap-2",
                     span { class: "truncate font-semibold", "{balloon.team_name}" }
@@ -38,6 +33,19 @@ pub fn BalloonCard(balloon: Balloon, on_set_delivered: EventHandler<bool>) -> El
                     "Delivered"
                 }
             }
+        }
+    }
+}
+
+/// The problem's colour with its label.
+#[component]
+pub fn BalloonCircle(balloon: Balloon) -> Element {
+    let text = text_color(&balloon.problem_rgb);
+    rsx! {
+        div {
+            class: "flex size-14 shrink-0 items-center justify-center rounded-full text-2xl font-bold",
+            style: "background-color: {balloon.problem_rgb}; color: {text}",
+            "{balloon.problem_label}"
         }
     }
 }

@@ -3,5 +3,6 @@
 
 pub mod balloon;
 pub mod domjudge;
+pub mod scan;
 pub mod settings;
 pub mod snapshot;
