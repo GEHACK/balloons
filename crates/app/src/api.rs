@@ -1,12 +1,15 @@
 //! Server functions: the UI's only way to the backend. The browser never talks
 //! to DOMjudge itself.
 
-use bode_core::{settings::DomjudgeConnection, snapshot::Snapshot};
+use bode_core::{
+    settings::{DomjudgeConnection, PrinterSettings},
+    snapshot::Snapshot,
+};
 use dioxus::fullstack::ServerEvents;
 use dioxus::prelude::*;
 #[cfg(feature = "server")]
 use {
-    bode_backend::{domjudge::Config, store::Store, tracker::Tracker},
+    bode_backend::{domjudge::Config, printing::Printing, store::Store, tracker::Tracker},
     dioxus::server::axum::{BoxError, Extension},
     std::sync::Arc,
     tokio_stream::StreamExt,
@@ -54,6 +57,35 @@ pub async fn set_domjudge_connection(
         .await
         .map_err(server_error)?;
     tracker.trigger_refresh();
+    Ok(())
+}
+
+#[get("/api/settings/printer", store: Extension<Store>)]
+pub async fn printer_settings() -> Result<PrinterSettings, ServerFnError> {
+    store.printer_settings().await.map_err(server_error)
+}
+
+/// Turning automatic printing on doesn't print the balloons that are already
+/// there: only new ones.
+#[post("/api/settings/printer", store: Extension<Store>, tracker: Extension<Arc<Tracker>>)]
+pub async fn set_printer_settings(settings: PrinterSettings) -> Result<(), ServerFnError> {
+    let settings = settings.normalized();
+    settings.validate().map_err(ServerFnError::new)?;
+    let current = store.printer_settings().await.map_err(server_error)?;
+    if settings.auto_print && !current.auto_print {
+        let ids: Vec<u32> = tracker.snapshot().balloons.iter().map(|b| b.id).collect();
+        store.mark_seen(&ids).await.map_err(server_error)?;
+    }
+    store
+        .set_printer_settings(&settings)
+        .await
+        .map_err(server_error)
+}
+
+/// Queues the balloon's ticket: a first print or a reprint.
+#[post("/api/balloons/print", printing: Extension<Arc<Printing>>)]
+pub async fn print_ticket(balloon_id: u32) -> Result<(), ServerFnError> {
+    printing.print(balloon_id);
     Ok(())
 }
 

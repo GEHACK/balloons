@@ -1,10 +1,11 @@
 use crate::{Route, api, components::use_toasts};
-use bode_core::settings::DomjudgeConnection;
+use bode_core::settings::{DomjudgeConnection, PrinterSettings};
 use dioxus::prelude::*;
 
 #[component]
 pub fn Settings() -> Element {
     let current = use_server_future(api::domjudge_connection)?;
+    let printer = use_server_future(api::printer_settings)?;
 
     rsx! {
         main { class: "mx-auto flex max-w-xl flex-col gap-4 p-4",
@@ -17,6 +18,14 @@ pub fn Settings() -> Element {
                 Some(Err(e)) => {
                     let message = api::error_message(&e);
                     rsx! { p { class: "text-red-800", "Can't load the settings: {message}" } }
+                }
+                None => rsx! {},
+            }
+            match printer() {
+                Some(Ok(current)) => rsx! { PrinterForm { current } },
+                Some(Err(e)) => {
+                    let message = api::error_message(&e);
+                    rsx! { p { class: "text-red-800", "Can't load the printer settings: {message}" } }
                 }
                 None => rsx! {},
             }
@@ -108,6 +117,73 @@ fn Field(label: String, hint: Option<String>, children: Element) -> Element {
             {children}
             if let Some(hint) = hint {
                 span { class: "text-sm text-gray-600", "{hint}" }
+            }
+        }
+    }
+}
+
+#[component]
+fn PrinterForm(current: PrinterSettings) -> Element {
+    let toasts = use_toasts();
+    let mut address = use_signal(|| current.address.clone());
+    let mut width_dots = use_signal(|| current.width_dots);
+    let mut auto_print = use_signal(|| current.auto_print);
+    let mut saving = use_signal(|| false);
+
+    let save = move |event: FormEvent| async move {
+        event.prevent_default();
+        let settings = PrinterSettings {
+            address: address(),
+            width_dots: width_dots(),
+            auto_print: auto_print(),
+        }
+        .normalized();
+        if let Err(problem) = settings.validate() {
+            toasts.error(problem);
+            return;
+        }
+        saving.set(true);
+        match api::set_printer_settings(settings).await {
+            Ok(()) => toasts.info("Printer settings saved."),
+            Err(e) => toasts.error(api::error_message(&e)),
+        };
+        saving.set(false);
+    };
+
+    rsx! {
+        form { class: "flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-4 shadow-sm",
+            onsubmit: save,
+            h2 { class: "text-lg font-semibold", "Printer" }
+            Field { label: "Address", hint: "An ESC/POS network printer, host or host:port (port 9100 if left out)",
+                input { class: INPUT, value: "{address}", placeholder: "printer.local:9100",
+                    oninput: move |e| address.set(e.value()),
+                }
+            }
+            Field { label: "Paper width",
+                select { class: INPUT,
+                    onchange: move |e| {
+                        if let Ok(dots) = e.value().parse() {
+                            width_dots.set(dots);
+                        }
+                    },
+                    for (dots, name) in [(576_u16, "80 mm (576 dots)"), (384, "58 mm (384 dots)")] {
+                        option { value: "{dots}", selected: width_dots() == dots, "{name}" }
+                    }
+                }
+            }
+            label { class: "flex items-center gap-2",
+                input { r#type: "checkbox", checked: auto_print(),
+                    onchange: move |e| auto_print.set(e.checked()),
+                }
+                span { class: "font-medium", "Print a ticket for every new balloon" }
+            }
+            p { class: "text-sm text-gray-600",
+                "Balloons already in the list when you turn this on are not printed; use Print on their card."
+            }
+            button { class: "self-start rounded bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-50",
+                r#type: "submit",
+                disabled: saving(),
+                if saving() { "Saving…" } else { "Save" }
             }
         }
     }

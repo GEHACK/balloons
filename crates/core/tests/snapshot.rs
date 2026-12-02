@@ -11,6 +11,7 @@ fn balloon(id: u32) -> Balloon {
         location: None,
         done: false,
         first_solve: false,
+        ticket: Default::default(),
     }
 }
 

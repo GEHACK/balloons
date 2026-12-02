@@ -55,3 +55,67 @@ pub struct GroupFilters {
     /// Solves of these groups never count as first solve.
     pub no_first_solve: HashSet<String>,
 }
+
+/// The ESC/POS printer every ticket goes to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PrinterSettings {
+    /// `host` or `host:port`; empty until configured.
+    pub address: String,
+    /// Width of the print head in dots: 576 for 80 mm paper, 384 for 58 mm.
+    pub width_dots: u16,
+    /// Print a ticket for every new balloon.
+    pub auto_print: bool,
+}
+
+/// The raw-printing port nearly every network printer listens on.
+pub const DEFAULT_PRINTER_PORT: u16 = 9100;
+
+impl Default for PrinterSettings {
+    fn default() -> Self {
+        PrinterSettings {
+            address: String::new(),
+            width_dots: 576,
+            auto_print: false,
+        }
+    }
+}
+
+impl PrinterSettings {
+    pub fn normalized(self) -> Self {
+        PrinterSettings {
+            address: self.address.trim().to_string(),
+            ..self
+        }
+    }
+
+    /// The first problem a person has to fix, worded for the settings page.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.auto_print && self.address.is_empty() {
+            return Err("Set the printer address before turning on automatic printing.".into());
+        }
+        if !self.address.is_empty() {
+            self.host_port()?;
+        }
+        if !(8..=1024).contains(&self.width_dots) || !self.width_dots.is_multiple_of(8) {
+            return Err("The paper width must be a multiple of 8 dots, at most 1024.".into());
+        }
+        Ok(())
+    }
+
+    /// The address split up, with the default port if it has none.
+    pub fn host_port(&self) -> Result<(String, u16), String> {
+        if self.address.is_empty() {
+            return Err("No printer address set.".into());
+        }
+        match self.address.rsplit_once(':') {
+            None => Ok((self.address.clone(), DEFAULT_PRINTER_PORT)),
+            Some((host, port)) => match port.parse() {
+                Ok(port) if !host.is_empty() => Ok((host.to_string(), port)),
+                _ => Err(format!(
+                    "The printer address \"{}\" must be host or host:port.",
+                    self.address
+                )),
+            },
+        }
+    }
+}

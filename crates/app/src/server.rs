@@ -1,29 +1,32 @@
-//! Server entry point: starts the tracker, then serves the app.
+//! Server entry point: starts the tracker and the print queue, then serves
+//! the app.
 
 use anyhow::Context;
-use bode_backend::{event_feed, store::Store, tracker::Tracker};
+use bode_backend::{event_feed, printing::Printing, store::Store, tracker::Tracker};
 use dioxus::prelude::*;
 use dioxus::server::axum::Extension;
 use std::sync::Arc;
 
 pub fn run(app: fn() -> Element) -> anyhow::Result<()> {
     let runtime = tokio::runtime::Runtime::new()?;
-    let (store, tracker) = runtime.block_on(start())?;
+    let (store, tracker, printing) = runtime.block_on(start())?;
 
     // `serve` calls this again on every hot reload, so it must stay cheap: the
     // tracker is started once, above, and only shared here.
     let _guard = runtime.enter();
     dioxus::serve(move || {
-        let (store, tracker) = (store.clone(), Arc::clone(&tracker));
+        let (store, tracker, printing) =
+            (store.clone(), Arc::clone(&tracker), Arc::clone(&printing));
         async move {
             Ok(dioxus::server::router(app)
                 .layer(Extension(store))
-                .layer(Extension(tracker)))
+                .layer(Extension(tracker))
+                .layer(Extension(printing)))
         }
     })
 }
 
-async fn start() -> anyhow::Result<(Store, Arc<Tracker>)> {
+async fn start() -> anyhow::Result<(Store, Arc<Tracker>, Arc<Printing>)> {
     let path = std::env::var("STATE_DB").unwrap_or_else(|_| "bode.db".to_string());
     let store = Store::open(&path)
         .await
@@ -35,5 +38,8 @@ async fn start() -> anyhow::Result<(Store, Arc<Tracker>)> {
     let (follower, feed_store) = (Arc::clone(&tracker), store.clone());
     tokio::spawn(async move { event_feed::follow(&feed_store, &follower).await });
 
-    Ok((store, tracker))
+    let printing = Arc::new(Printing::new(store.clone(), Arc::clone(&tracker)));
+    tokio::spawn(Arc::clone(&printing).run());
+
+    Ok((store, tracker, printing))
 }

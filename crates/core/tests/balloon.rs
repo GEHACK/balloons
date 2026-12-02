@@ -57,6 +57,7 @@ fn converts_all_fields() {
             location: Some("R1".to_string()),
             done: true,
             first_solve: false,
+            ticket: Default::default(),
         }]
     );
 }

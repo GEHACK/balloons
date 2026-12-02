@@ -1,7 +1,11 @@
 use crate::components::{BalloonCard, ScanBox, use_toasts};
 use crate::{Route, api, live::use_live_snapshot};
-use bode_core::{balloon::Balloon, snapshot::DomjudgeStatus};
+use bode_core::{
+    balloon::{Balloon, Ticket},
+    snapshot::DomjudgeStatus,
+};
 use dioxus::prelude::*;
+use std::collections::HashSet;
 
 /// All balloons, still to deliver first. Stays live.
 #[component]
@@ -25,6 +29,40 @@ pub fn Balloons() -> Element {
             toasts.cancelable(message, request);
         }
     };
+
+    let print = move |balloon_id: u32| {
+        spawn(async move {
+            if let Err(e) = api::print_ticket(balloon_id).await {
+                toasts.error(api::error_message(&e));
+            }
+        });
+    };
+
+    // A ticket that just failed gets a toast; the card keeps showing it.
+    // `None` until the first snapshot, so old failures don't pop up.
+    let mut failed = use_signal(|| None::<HashSet<u32>>);
+    use_effect(move || {
+        let Some(snapshot) = snapshot() else {
+            return;
+        };
+        let now: HashSet<u32> = snapshot
+            .balloons
+            .iter()
+            .filter(|b| matches!(b.ticket, Ticket::Failed(_)))
+            .map(|b| b.id)
+            .collect();
+        if let Some(before) = failed.peek().as_ref() {
+            for balloon in snapshot.balloons.iter().filter(|b| !before.contains(&b.id)) {
+                if let Ticket::Failed(error) = &balloon.ticket {
+                    toasts.error(format!(
+                        "Ticket {} for {} not printed: {error}",
+                        balloon.problem_label, balloon.team_name
+                    ));
+                }
+            }
+        }
+        failed.set(Some(now));
+    });
 
     let Some(snapshot) = snapshot() else {
         return rsx! {};
@@ -56,6 +94,10 @@ pub fn Balloons() -> Element {
                     on_set_delivered: {
                         let balloon = balloon.clone();
                         move |delivered| set_delivered(balloon.clone(), delivered)
+                    },
+                    on_print: {
+                        let id = balloon.id;
+                        move |_| print(id)
                     },
                     balloon,
                 }

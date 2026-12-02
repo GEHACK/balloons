@@ -18,6 +18,20 @@ pub struct Balloon {
     pub done: bool,
     /// Always `false` for now, see "First-solve race" in the README.
     pub first_solve: bool,
+    pub ticket: Ticket,
+}
+
+/// Where the balloon's printed ticket stands.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub enum Ticket {
+    #[default]
+    NotPrinted,
+    /// Queued or being sent to the printer.
+    Printing,
+    /// At this local time, e.g. `"14:02"`.
+    Printed(String),
+    /// The last attempt failed, with the error.
+    Failed(String),
 }
 
 /// Drops balloons of hidden groups. A team missing from `teams` stays
@@ -64,6 +78,7 @@ fn to_balloon(balloon: domjudge::Balloon) -> Balloon {
         location: balloon.location,
         done: balloon.done,
         first_solve: first_solve(),
+        ticket: Ticket::NotPrinted,
     }
 }
 

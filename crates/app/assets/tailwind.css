@@ -445,6 +445,9 @@
   .text-orange-900 {
     color: var(--color-orange-900);
   }
+  .text-red-700 {
+    color: var(--color-red-700);
+  }
   .text-red-800 {
     color: var(--color-red-800);
   }

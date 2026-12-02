@@ -1,4 +1,4 @@
-use bode_core::settings::DomjudgeConnection;
+use bode_core::settings::{DomjudgeConnection, PrinterSettings};
 
 fn connection(base_url: &str, user: &str, contest_id: &str) -> DomjudgeConnection {
     DomjudgeConnection {
@@ -44,4 +44,41 @@ fn url_needs_http_scheme() {
         .validate()
         .unwrap_err();
     assert!(err.contains("http://"), "unexpected error: {err}");
+}
+
+fn printer(address: &str, width_dots: u16, auto_print: bool) -> PrinterSettings {
+    PrinterSettings {
+        address: address.to_string(),
+        width_dots,
+        auto_print,
+    }
+}
+
+#[test]
+fn printer_address_gets_the_default_port() {
+    let settings = printer(" printer.local ", 576, true).normalized();
+    assert_eq!(settings.validate(), Ok(()));
+    assert_eq!(
+        settings.host_port(),
+        Ok(("printer.local".to_string(), 9100))
+    );
+    assert_eq!(
+        printer("10.0.0.5:9101", 576, false).host_port(),
+        Ok(("10.0.0.5".to_string(), 9101))
+    );
+}
+
+#[test]
+fn printer_without_address_is_fine_until_auto_print() {
+    assert_eq!(printer("", 576, false).validate(), Ok(()));
+    assert!(printer("", 576, true).validate().is_err());
+}
+
+#[test]
+fn printer_rejects_bad_port_and_width() {
+    assert!(printer("host:abc", 576, false).validate().is_err());
+    assert!(printer(":9100", 576, false).validate().is_err());
+    assert!(printer("host", 500, false).validate().is_err());
+    assert!(printer("host", 2048, false).validate().is_err());
+    assert_eq!(printer("host", 384, false).validate(), Ok(()));
 }

@@ -1,0 +1,20 @@
+//! Writes an example ticket to `ticket.png`, to check the template by eye:
+//! `cargo run -p bode-backend --example render_ticket [width_dots]`.
+
+use bode_backend::ticket::{Renderer, TicketData};
+
+fn main() -> anyhow::Result<()> {
+    let width = std::env::args().nth(1).map_or(Ok(576), |w| w.parse())?;
+    let ticket = TicketData {
+        balloon_id: 42,
+        problem_label: "C".into(),
+        team_name: "Eindhoven University of Technology".into(),
+        location: Some("1.23".into()),
+        first_solve: false,
+        solved: vec![("A".into(), true), ("B".into(), true), ("C".into(), false)],
+        issued_at: "01-12-2026 14:02".into(),
+    };
+    std::fs::write("ticket.png", Renderer::new().render(&ticket, width)?)?;
+    println!("wrote ticket.png");
+    Ok(())
+}

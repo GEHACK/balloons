@@ -1,8 +1,10 @@
 //! Bode's own state in SQLite. Opening a store runs the migrations.
 
 use crate::domjudge::Config;
-use bode_core::settings::{GroupFilters, Settings};
+use bode_core::balloon::Ticket;
+use bode_core::settings::{GroupFilters, PrinterSettings, Settings};
 use sqlx::{SqlitePool, sqlite::SqliteConnectOptions};
+use std::collections::HashMap;
 use std::path::Path;
 
 // Values of `group_filters.filter`. They must match the CHECK constraint in the
@@ -70,6 +72,107 @@ impl Store {
                loom_url = excluded.loom_url",
             settings.timezone,
             settings.loom_url,
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// The row always exists: the migration inserts it with defaults.
+    pub async fn printer_settings(&self) -> Result<PrinterSettings, sqlx::Error> {
+        let row = sqlx::query!(
+            r#"SELECT address, width_dots AS "width_dots: u16", auto_print AS "auto_print: bool"
+               FROM printer"#
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(PrinterSettings {
+            address: row.address,
+            width_dots: row.width_dots,
+            auto_print: row.auto_print,
+        })
+    }
+
+    pub async fn set_printer_settings(
+        &self,
+        settings: &PrinterSettings,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query!(
+            "UPDATE printer SET address = ?, width_dots = ?, auto_print = ?",
+            settings.address,
+            settings.width_dots,
+            settings.auto_print,
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Ticket state of every balloon with a row; the rest are not printed.
+    pub async fn tickets(&self) -> Result<HashMap<u32, Ticket>, sqlx::Error> {
+        let rows = sqlx::query!(
+            r#"SELECT balloon_id AS "balloon_id: u32", printed_at, error FROM tickets"#
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| {
+                let ticket = match (row.error, row.printed_at) {
+                    (Some(error), _) => Ticket::Failed(error),
+                    // "YYYY-MM-DD HH:MM:SS" shown as "HH:MM".
+                    (None, Some(at)) => Ticket::Printed(at.get(11..16).unwrap_or(&at).to_string()),
+                    (None, None) => Ticket::NotPrinted,
+                };
+                (row.balloon_id, ticket)
+            })
+            .collect())
+    }
+
+    /// Gives these balloons a row, and returns the ones that had none.
+    pub async fn mark_seen(&self, balloon_ids: &[u32]) -> Result<Vec<u32>, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        let mut new = Vec::new();
+        for &id in balloon_ids {
+            let inserted = sqlx::query!(
+                "INSERT INTO tickets (balloon_id) VALUES (?) ON CONFLICT DO NOTHING",
+                id
+            )
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+            if inserted > 0 {
+                new.push(id);
+            }
+        }
+        tx.commit().await?;
+        Ok(new)
+    }
+
+    /// `printed_at` is local time as `YYYY-MM-DD HH:MM:SS`.
+    pub async fn record_printed(
+        &self,
+        balloon_id: u32,
+        printed_at: &str,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query!(
+            "INSERT INTO tickets (balloon_id, printed_at, error) VALUES (?, ?, NULL)
+             ON CONFLICT (balloon_id) DO UPDATE SET printed_at = excluded.printed_at, error = NULL",
+            balloon_id,
+            printed_at,
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Keeps the time of an earlier successful print.
+    pub async fn record_failed(&self, balloon_id: u32, error: &str) -> Result<(), sqlx::Error> {
+        sqlx::query!(
+            "INSERT INTO tickets (balloon_id, error) VALUES (?, ?)
+             ON CONFLICT (balloon_id) DO UPDATE SET error = excluded.error",
+            balloon_id,
+            error,
         )
         .execute(&self.pool)
         .await?;

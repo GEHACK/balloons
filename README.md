@@ -13,10 +13,10 @@ A Cargo workspace:
 | Crate | Package | Purpose |
 | --- | --- | --- |
 | `crates/core` | `bode-core` | Shared types and pure logic. Compiles for both the server and the browser (wasm), so no IO. |
-| `crates/backend` | `bode-backend` | Server-only logic: DOMjudge client, SQLite store and the tracker that turns them into snapshots. |
+| `crates/backend` | `bode-backend` | Server-only logic: DOMjudge client, SQLite store, the tracker that turns them into snapshots, and ticket printing. |
 | `crates/app` | `bode` | Dioxus fullstack app: web UI, server functions, server entry point. |
 
-`templates/balloon.typ` is the Typst ticket template.
+`templates/balloon.typ` is the Typst ticket template. Its barcode package (`tiaoma`, from Typst Universe) and font (Liberation Sans) are vendored next to it and compiled into the binary, so printing needs no internet and looks the same on every server. `cargo run -p bode-backend --example render_ticket` writes an example ticket to `ticket.png`.
 
 ## Development
 
@@ -76,6 +76,8 @@ Not needed for a first contest, but wanted:
 
 - **Connection self-test** on the settings page. Saving now only checks the form, so a wrong password or contest id shows up later as an error on the balloons page. The test would report, check by check: DOMjudge reachable, credentials accepted, the user has balloon access, the contest exists, and the version has `/undone`.
 - **Contest id.** It's typed by hand now. DOMjudge may pick the active contest itself when none is given; look into whether Bode can rely on that, or offer `/contests` as a choice.
+- **Print-job tickets.** A setting to also print a ticket for team print jobs, once those come in through cuproxy.
+- **A printer per station**, instead of one for the whole server.
 
 ## Configuration
 

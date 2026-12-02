@@ -1,10 +1,15 @@
-use bode_core::balloon::Balloon;
+use bode_core::balloon::{Balloon, Ticket};
 use dioxus::prelude::*;
 
 /// One balloon to deliver. `on_set_delivered` gets the state the runner asks
-/// for: `true` to deliver, `false` to undo.
+/// for: `true` to deliver, `false` to undo. `on_print` prints its ticket.
 #[component]
-pub fn BalloonCard(balloon: Balloon, on_set_delivered: EventHandler<bool>) -> Element {
+pub fn BalloonCard(
+    balloon: Balloon,
+    on_set_delivered: EventHandler<bool>,
+    on_print: EventHandler,
+) -> Element {
+    let printing = balloon.ticket == Ticket::Printing;
     let location = balloon.location.as_deref().unwrap_or("no location");
 
     rsx! {
@@ -19,6 +24,13 @@ pub fn BalloonCard(balloon: Balloon, on_set_delivered: EventHandler<bool>) -> El
                     }
                 }
                 div { class: "text-sm text-gray-600", "{location}" }
+                TicketLine { ticket: balloon.ticket.clone() }
+            }
+            button {
+                class: "rounded border border-gray-400 px-3 py-2 text-sm disabled:opacity-50",
+                disabled: printing,
+                onclick: move |_| on_print.call(()),
+                if balloon.ticket == Ticket::NotPrinted { "Print" } else { "Reprint" }
             }
             if balloon.done {
                 button {
@@ -34,6 +46,20 @@ pub fn BalloonCard(balloon: Balloon, on_set_delivered: EventHandler<bool>) -> El
                 }
             }
         }
+    }
+}
+
+#[component]
+fn TicketLine(ticket: Ticket) -> Element {
+    match ticket {
+        Ticket::NotPrinted => rsx! { div { class: "text-sm text-gray-600", "ticket not printed" } },
+        Ticket::Printing => rsx! { div { class: "text-sm text-gray-600", "printing ticket…" } },
+        Ticket::Printed(at) => {
+            rsx! { div { class: "text-sm text-gray-600", "ticket printed {at}" } }
+        }
+        Ticket::Failed(error) => rsx! {
+            div { class: "text-sm font-semibold text-red-700", "ticket not printed: {error}" }
+        },
     }
 }
 

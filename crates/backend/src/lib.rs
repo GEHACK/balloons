@@ -3,5 +3,8 @@
 
 pub mod domjudge;
 pub mod event_feed;
+pub mod printer;
+pub mod printing;
 pub mod store;
+pub mod ticket;
 pub mod tracker;

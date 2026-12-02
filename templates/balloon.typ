@@ -1,16 +1,16 @@
-#import "@preview/tiaoma:0.3.0": code128
+// tiaoma 0.3.0 from Typst Universe, vendored so printing works offline.
+#import "tiaoma/lib.typ": code128
 
 // --- Inputs ---
 #let date-time = sys.inputs.at("datetime", default: "14-02-2026 10:00")
 #let ticket-id = sys.inputs.at("ticket_id", default: "41")
 #let problem-letter = sys.inputs.at("problem", default: "C")
 #let uni-name = sys.inputs.at("team_name", default: "Eindhoven University of Technology")
-#let team-number = sys.inputs.at("team_id", default: "1")
+#let location = sys.inputs.at("location", default: "1.23")
 #let balloons-input = sys.inputs.at("balloons", default: "A,B,C,D,E,F,G,H,I,J,K,L")
 #let delivered = sys.inputs.at("delivered", default: "A,B").split(",").map(s => s.trim()).filter(s => s != "")
 #let in-delivery = sys.inputs.at("in_delivery", default: "C").split(",").map(s => s.trim()).filter(s => s != "")
 #let is-first-solve = sys.inputs.at("first_solve", default: "false") == "true"
-#let scan-url = sys.inputs.at("scan_url", default: "")
 #let map-path = sys.inputs.at("map_path", default: "")
 #let page-width-mm = float(sys.inputs.at("page_width_mm", default: "80"))
 
@@ -21,7 +21,7 @@
   margin: (x: 2mm, y: 6mm),
 )
 #set text(
-  font: ("Arial", "Liberation Sans", "Helvetica", "DejaVu Sans"),
+  font: "Liberation Sans",
   size: 11pt,
   weight: "bold",
   fill: black,
@@ -119,8 +119,10 @@
   #v(2mm)
 
   #text(size: 13pt)[#uni-name]
-  #v(2mm)
-  #text(weight: "regular")[Location #team-number]
+  #if location != "" [
+    #v(2mm)
+    #text(weight: "regular")[Location #location]
+  ]
 
   #if map-path != "" [
     #v(2mm)
@@ -147,12 +149,8 @@
   #v(2mm)
   #h-line()
 
-  #if scan-url != "" [
-    #v(2mm)
-    #code128(
-      ticket-id,
-    )
-    #v(1mm)
-    #text(size: 8pt, weight: "regular")[Scan to mark delivered]
-  ]
+  #v(2mm)
+  #code128("B" + ticket-id)
+  #v(1mm)
+  #text(size: 8pt, weight: "regular")[Scan to mark delivered]
 ]

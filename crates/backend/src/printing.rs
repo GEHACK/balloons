@@ -1,0 +1,147 @@
+//! The print queue: one ticket at a time, with retries, and automatic
+//! printing of new balloons.
+
+use crate::printer::print_png;
+use crate::store::Store;
+use crate::ticket::{Renderer, TicketData};
+use crate::tracker::Tracker;
+use anyhow::Context;
+use bode_core::snapshot::DomjudgeStatus;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::{Mutex, mpsc};
+use tokio_stream::StreamExt;
+
+/// Waits before each retry: three retries after the first attempt.
+const RETRY_DELAYS: [Duration; 3] = [
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+];
+
+pub struct Printing {
+    store: Store,
+    tracker: Arc<Tracker>,
+    renderer: Arc<Renderer>,
+    queue: mpsc::UnboundedSender<u32>,
+    receiver: Mutex<Option<mpsc::UnboundedReceiver<u32>>>,
+}
+
+impl Printing {
+    pub fn new(store: Store, tracker: Arc<Tracker>) -> Self {
+        let (queue, receiver) = mpsc::unbounded_channel();
+        Printing {
+            store,
+            tracker,
+            renderer: Arc::new(Renderer::new()),
+            queue,
+            receiver: Mutex::new(Some(receiver)),
+        }
+    }
+
+    /// Queues a ticket, unless the balloon is already queued or printing.
+    pub fn print(&self, balloon_id: u32) {
+        if self.tracker.start_printing(balloon_id) {
+            // The receiver lives as long as `run`, which never returns.
+            let _ = self.queue.send(balloon_id);
+        }
+    }
+
+    /// Prints queued tickets and new balloons. Never returns: spawn it, once.
+    pub async fn run(self: Arc<Self>) -> ! {
+        let mut receiver = self
+            .receiver
+            .lock()
+            .await
+            .take()
+            .expect("Printing::run may only run once");
+        tokio::spawn(self.clone().print_new_balloons());
+        loop {
+            let balloon_id = receiver.recv().await.expect("the sender lives in self");
+            let result = self.print_with_retries(balloon_id).await;
+            let recorded = match result {
+                Ok(()) => {
+                    self.store
+                        .record_printed(balloon_id, &now("%Y-%m-%d %H:%M:%S"))
+                        .await
+                }
+                Err(e) => {
+                    self.store
+                        .record_failed(balloon_id, &format!("{e:#}"))
+                        .await
+                }
+            };
+            if let Err(e) = recorded {
+                eprintln!("recording the ticket of balloon {balloon_id}: {e}");
+            }
+            self.tracker.finish_printing(balloon_id).await;
+        }
+    }
+
+    async fn print_with_retries(&self, balloon_id: u32) -> anyhow::Result<()> {
+        let snapshot = self.tracker.snapshot();
+        let balloon = snapshot
+            .balloons
+            .iter()
+            .find(|b| b.id == balloon_id)
+            .with_context(|| format!("balloon {balloon_id} is not in the list"))?;
+        let ticket = TicketData::new(balloon, &snapshot.balloons, now("%d-%m-%Y %H:%M"));
+        let settings = self
+            .store
+            .printer_settings()
+            .await
+            .context("reading the printer settings")?;
+        let png = {
+            let (renderer, settings) = (self.renderer.clone(), settings.clone());
+            tokio::task::spawn_blocking(move || renderer.render(&ticket, settings.width_dots))
+                .await??
+        };
+        let png = Arc::new(png);
+        let mut result = self.send(&settings, &png).await;
+        for delay in RETRY_DELAYS {
+            if result.is_ok() {
+                break;
+            }
+            tokio::time::sleep(delay).await;
+            result = self.send(&settings, &png).await;
+        }
+        result
+    }
+
+    async fn send(
+        &self,
+        settings: &bode_core::settings::PrinterSettings,
+        png: &Arc<Vec<u8>>,
+    ) -> anyhow::Result<()> {
+        let (settings, png) = (settings.clone(), png.clone());
+        tokio::task::spawn_blocking(move || print_png(&settings, &png)).await?
+    }
+
+    /// With automatic printing on, queues every balloon Bode hasn't seen yet.
+    async fn print_new_balloons(self: Arc<Self>) {
+        let mut updates = self.tracker.updates();
+        while let Some(snapshot) = updates.next().await {
+            if snapshot.status != DomjudgeStatus::Ok {
+                continue;
+            }
+            match self.store.printer_settings().await {
+                Ok(settings) if settings.auto_print => {}
+                Ok(_) => continue,
+                Err(e) => {
+                    eprintln!("reading the printer settings: {e}");
+                    continue;
+                }
+            }
+            let ids: Vec<u32> = snapshot.balloons.iter().map(|b| b.id).collect();
+            match self.store.mark_seen(&ids).await {
+                Ok(new) => new.into_iter().for_each(|id| self.print(id)),
+                Err(e) => eprintln!("recording seen balloons: {e}"),
+            }
+        }
+    }
+}
+
+/// Local time; the contest timezone setting comes later.
+fn now(format: &str) -> String {
+    jiff::ZonedDateTime::now().strftime(format).to_string()
+}

@@ -3,9 +3,11 @@
 use crate::{domjudge::Client, store::Store};
 use anyhow::Context;
 use bode_core::{
-    balloon::from_domjudge,
+    balloon::{Balloon, Ticket, from_domjudge},
     snapshot::{DomjudgeStatus, Snapshot},
 };
+use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
 use std::time::Duration;
 use tokio::sync::{Notify, watch};
 use tokio_stream::wrappers::WatchStream;
@@ -20,6 +22,8 @@ pub struct Tracker {
     store: Store,
     sender: watch::Sender<Snapshot>,
     refresh_requested: Notify,
+    /// Balloons whose ticket is queued or printing.
+    printing: Mutex<HashSet<u32>>,
 }
 
 impl Tracker {
@@ -28,6 +32,7 @@ impl Tracker {
             store,
             sender: watch::Sender::new(Snapshot::default()),
             refresh_requested: Notify::new(),
+            printing: Mutex::default(),
         }
     }
 
@@ -60,7 +65,8 @@ impl Tracker {
                 _ = interval.tick() => {}
                 _ = self.refresh_requested.notified() => {}
             };
-            let new = refresh(&self.store).await;
+            let mut new = refresh(&self.store).await;
+            apply_tickets(&mut new.balloons, &self.tickets().await);
             self.sender.send_if_modified(|current| current.merge(new));
         }
     }
@@ -83,6 +89,53 @@ impl Tracker {
         self.trigger_refresh();
         Ok(())
     }
+
+    /// Marks the ticket as printing. `false` if it already was.
+    pub fn start_printing(&self, balloon_id: u32) -> bool {
+        if !self.printing.lock().unwrap().insert(balloon_id) {
+            return false;
+        }
+        let tickets = HashMap::from([(balloon_id, Ticket::Printing)]);
+        self.sender
+            .send_if_modified(|current| apply_tickets(&mut current.balloons, &tickets));
+        true
+    }
+
+    /// Publishes the stored outcome of a print.
+    pub async fn finish_printing(&self, balloon_id: u32) {
+        self.printing.lock().unwrap().remove(&balloon_id);
+        let tickets = self.tickets().await;
+        self.sender
+            .send_if_modified(|current| apply_tickets(&mut current.balloons, &tickets));
+    }
+
+    /// Stored ticket states, with printing ones on top. On a database error
+    /// every ticket shows as not printed rather than stopping the refresh.
+    async fn tickets(&self) -> HashMap<u32, Ticket> {
+        let mut tickets = self.store.tickets().await.unwrap_or_else(|e| {
+            eprintln!("reading tickets: {e}");
+            HashMap::new()
+        });
+        for &id in self.printing.lock().unwrap().iter() {
+            tickets.insert(id, Ticket::Printing);
+        }
+        tickets
+    }
+}
+
+/// Sets each balloon's ticket from `tickets`; reports whether any changed.
+/// Balloons missing from `tickets` keep their state.
+fn apply_tickets(balloons: &mut [Balloon], tickets: &HashMap<u32, Ticket>) -> bool {
+    let mut changed = false;
+    for balloon in balloons {
+        if let Some(ticket) = tickets.get(&balloon.id)
+            && balloon.ticket != *ticket
+        {
+            balloon.ticket = ticket.clone();
+            changed = true;
+        }
+    }
+    changed
 }
 
 /// Fetches everything once. Never fails: every outcome is a snapshot, and on
