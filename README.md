@@ -18,6 +18,8 @@ A Cargo workspace:
 
 `templates/balloon.typ` is the Typst ticket template. Its barcode package (`tiaoma`, from Typst Universe) and font (Liberation Sans) are vendored next to it and compiled into the binary, so printing needs no internet and looks the same on every server. `cargo run -p bode-backend --example render_ticket` writes an example ticket to `ticket.png`.
 
+Automatic printing prints a ticket for a balloon Bode hasn't seen before, but only if its submission is at most five minutes old. A balloon can show up late without being a new solve: a DOMjudge setting changed (post-freeze balloons), another contest was configured, or a hidden group was shown again. Those, and solves whose judging took longer than five minutes, wait for Print on their card. The check compares DOMjudge's submit time with the Bode server's clock, so both need the right time (NTP).
+
 ## Development
 
 The Nix flake provides the dev shell. With direnv, `direnv allow` once and it loads automatically. Install `dx` (the Dioxus CLI) with Cargo rather than from nixpkgs: the nixpkgs build pins a `wasm-bindgen` that has to match the project's exactly.

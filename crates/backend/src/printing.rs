@@ -20,6 +20,17 @@ const RETRY_DELAYS: [Duration; 3] = [
     Duration::from_secs(4),
 ];
 
+/// How old a submission may be, in seconds, for its balloon to print
+/// automatically. Older ones wait for Print on their card.
+const AUTO_PRINT_WINDOW: f64 = 5.0 * 60.0;
+
+/// The current time in unix seconds.
+fn unix_now() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64())
+}
+
 pub struct Printing {
     store: Store,
     tracker: Arc<Tracker>,
@@ -118,7 +129,10 @@ impl Printing {
         tokio::task::spawn_blocking(move || print_png(&settings, &png)).await?
     }
 
-    /// With automatic printing on, queues every balloon Bode hasn't seen yet.
+    /// With automatic printing on, queues every balloon Bode hasn't seen yet
+    /// and that was submitted recently: a balloon that shows up late (a
+    /// DOMjudge setting changed, another contest) is a new balloon for Bode,
+    /// but not a new solve.
     async fn print_new_balloons(self: Arc<Self>) {
         let mut updates = self.tracker.updates();
         while let Some(snapshot) = updates.next().await {
@@ -134,10 +148,19 @@ impl Printing {
                 }
             }
             let ids: Vec<u32> = snapshot.balloons.iter().map(|b| b.id).collect();
-            match self.store.mark_seen(&ids).await {
-                Ok(new) => new.into_iter().for_each(|id| self.print(id)),
-                Err(e) => eprintln!("recording seen balloons: {e}"),
-            }
+            let new = match self.store.mark_seen(&ids).await {
+                Ok(new) => new,
+                Err(e) => {
+                    eprintln!("recording seen balloons: {e}");
+                    continue;
+                }
+            };
+            let now = unix_now();
+            snapshot
+                .balloons
+                .iter()
+                .filter(|b| new.contains(&b.id) && b.submitted_within(now, AUTO_PRINT_WINDOW))
+                .for_each(|b| self.print(b.id));
         }
     }
 }

@@ -19,6 +19,17 @@ pub struct Balloon {
     /// Always `false` for now, see "First-solve race" in the README.
     pub first_solve: bool,
     pub ticket: Ticket,
+    /// When the solving submission was submitted, in unix seconds. `None` if
+    /// DOMjudge's time couldn't be read.
+    pub submitted_at: Option<f64>,
+}
+
+impl Balloon {
+    /// Whether it was submitted at most `window` seconds before `now` (unix
+    /// seconds). An unknown time counts as recent.
+    pub fn submitted_within(&self, now: f64, window: f64) -> bool {
+        self.submitted_at.is_none_or(|at| now - at <= window)
+    }
 }
 
 /// Where the balloon's printed ticket stands.
@@ -79,6 +90,7 @@ fn to_balloon(balloon: domjudge::Balloon) -> Balloon {
         done: balloon.done,
         first_solve: first_solve(),
         ticket: Ticket::NotPrinted,
+        submitted_at: balloon.time.parse().ok(),
     }
 }
 

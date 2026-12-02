@@ -13,6 +13,7 @@ fn balloon(id: u32) -> Balloon {
         done: false,
         first_solve: false,
         ticket: Default::default(),
+        submitted_at: None,
     }
 }
 

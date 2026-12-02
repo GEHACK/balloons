@@ -58,8 +58,36 @@ fn converts_all_fields() {
             done: true,
             first_solve: false,
             ticket: Default::default(),
+            submitted_at: Some(1731500107.0),
         }]
     );
+}
+
+#[test]
+fn unreadable_time_is_none() {
+    let mut b = dj_balloon(7, "41", "41: Team DOMjudge", "B");
+    b.time = "yesterday".to_string();
+
+    let out = balloon::from_domjudge(vec![b], &[], &filters(&[]));
+
+    assert_eq!(out[0].submitted_at, None);
+}
+
+#[test]
+fn submitted_within_the_window() {
+    let mut b = balloon::from_domjudge(
+        vec![dj_balloon(7, "41", "41: Team DOMjudge", "B")],
+        &[],
+        &filters(&[]),
+    )
+    .remove(0);
+    b.submitted_at = Some(1000.0);
+
+    assert!(b.submitted_within(1000.0 + 300.0, 300.0));
+    assert!(!b.submitted_within(1000.0 + 301.0, 300.0));
+
+    b.submitted_at = None;
+    assert!(b.submitted_within(f64::MAX, 300.0));
 }
 
 #[test]
