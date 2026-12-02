@@ -4,6 +4,7 @@ use crate::{domjudge::Client, store::Store};
 use anyhow::Context;
 use bode_core::{
     balloon::{Balloon, Ticket, from_domjudge},
+    domjudge::Group,
     print_job::PrintJob,
     snapshot::{DomjudgeStatus, Snapshot},
 };
@@ -184,6 +185,15 @@ pub async fn refresh(store: &Store) -> Snapshot {
     }
 }
 
+/// The contest's groups, for picking filters. `None` without a connection.
+pub async fn groups(store: &Store) -> anyhow::Result<Option<Vec<Group>>> {
+    let Some(client) = client(store).await? else {
+        return Ok(None);
+    };
+    let groups = client.fetch_groups().await.context("fetching groups")?;
+    Ok(Some(groups))
+}
+
 /// A client for the stored connection, `None` if there is none.
 pub(crate) async fn client(store: &Store) -> anyhow::Result<Option<Client>> {
     let Some(config) = store
@@ -207,7 +217,21 @@ async fn fetch(store: &Store) -> anyhow::Result<Option<Snapshot>> {
         .group_filters()
         .await
         .context("reading group filters")?;
+    let all_ids: Vec<u32> = balloons_from_dj.iter().map(|b| b.balloon_id).collect();
     let balloons = from_domjudge(balloons_from_dj, &teams, &filters);
+    // Hidden balloons count as seen, so automatic printing skips them after
+    // their group is shown again.
+    let shown: HashSet<u32> = balloons.iter().map(|b| b.id).collect();
+    let hidden: Vec<u32> = all_ids
+        .into_iter()
+        .filter(|id| !shown.contains(id))
+        .collect();
+    if !hidden.is_empty() {
+        store
+            .mark_seen(&hidden)
+            .await
+            .context("recording hidden balloons")?;
+    }
     let frozen = client
         .fetch_contest_state()
         .await

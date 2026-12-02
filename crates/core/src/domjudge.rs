@@ -1,6 +1,6 @@
 //! DOMjudge API v4 wire types, with only the fields Bode uses.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// An entry of `/balloons`.
 #[derive(Debug, Deserialize)]
@@ -33,6 +33,17 @@ pub struct ContestProblem {
 pub struct Team {
     pub id: String,
     pub group_ids: Vec<String>,
+}
+
+/// A team group (category), e.g. `participants` or `jury`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Group {
+    pub id: String,
+    pub name: String,
+    /// Hidden from DOMjudge's public scoreboard: a hint that its balloons
+    /// shouldn't go out either.
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 #[derive(Debug, Deserialize)]

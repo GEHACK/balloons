@@ -2,7 +2,8 @@
 //! to DOMjudge itself.
 
 use bode_core::{
-    settings::{DomjudgeConnection, PrinterSettings},
+    domjudge::Group,
+    settings::{DomjudgeConnection, GroupFilters, PrinterSettings},
     snapshot::Snapshot,
 };
 use dioxus::fullstack::ServerEvents;
@@ -77,6 +78,32 @@ pub async fn set_domjudge_connection(
         .map_err(server_error)?;
     tracker.trigger_refresh();
     Ok(())
+}
+
+#[get("/api/settings/group-filters", store: Extension<Store>)]
+pub async fn group_filters() -> Result<GroupFilters, ServerFnError> {
+    store.group_filters().await.map_err(server_error)
+}
+
+/// Balloons of groups that become visible aren't printed automatically: the
+/// tracker has recorded them as seen while they were hidden.
+#[post("/api/settings/group-filters", store: Extension<Store>, tracker: Extension<Arc<Tracker>>)]
+pub async fn set_group_filters(filters: GroupFilters) -> Result<(), ServerFnError> {
+    store
+        .set_group_filters(&filters.normalized())
+        .await
+        .map_err(server_error)?;
+    tracker.trigger_refresh();
+    Ok(())
+}
+
+/// The contest's groups to pick filters from; `None` without a DOMjudge
+/// connection.
+#[get("/api/domjudge/groups", store: Extension<Store>)]
+pub async fn domjudge_groups() -> Result<Option<Vec<Group>>, ServerFnError> {
+    bode_backend::tracker::groups(&store)
+        .await
+        .map_err(server_error)
 }
 
 #[get("/api/settings/printer", store: Extension<Store>)]

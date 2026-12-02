@@ -1,4 +1,4 @@
-use bode_core::settings::{DomjudgeConnection, PrinterSettings};
+use bode_core::settings::{DomjudgeConnection, GroupFilters, PrinterSettings};
 
 fn connection(base_url: &str, user: &str, contest_id: &str) -> DomjudgeConnection {
     DomjudgeConnection {
@@ -81,4 +81,18 @@ fn printer_rejects_bad_port_and_width() {
     assert!(printer("host", 500, false).validate().is_err());
     assert!(printer("host", 2048, false).validate().is_err());
     assert_eq!(printer("host", 384, false).validate(), Ok(()));
+}
+
+#[test]
+fn group_filters_trim_and_drop_empty_ids() {
+    let ids = |list: &[&str]| list.iter().map(|s| s.to_string()).collect();
+    let filters = GroupFilters {
+        hidden: ids(&[" jury ", "", "system"]),
+        no_first_solve: ids(&["  "]),
+    };
+
+    let filters = filters.normalized();
+
+    assert_eq!(filters.hidden, ids(&["jury", "system"]));
+    assert!(filters.no_first_solve.is_empty());
 }

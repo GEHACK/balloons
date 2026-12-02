@@ -47,13 +47,30 @@ pub struct Settings {
     pub loom_url: String,
 }
 
-/// DOMjudge groups that get special treatment. A group can be in both sets.
-#[derive(Debug, Clone, PartialEq, Default)]
+/// DOMjudge groups that get special treatment, by group id. A group can be in
+/// both sets.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct GroupFilters {
-    /// Balloons of these groups aren't shown at all.
+    /// Balloons of these groups aren't shown at all, nor printed.
     pub hidden: HashSet<String>,
     /// Solves of these groups never count as first solve.
     pub no_first_solve: HashSet<String>,
+}
+
+impl GroupFilters {
+    /// Trims the ids and drops empty ones.
+    pub fn normalized(self) -> GroupFilters {
+        let clean = |ids: HashSet<String>| {
+            ids.into_iter()
+                .map(|id| id.trim().to_string())
+                .filter(|id| !id.is_empty())
+                .collect()
+        };
+        GroupFilters {
+            hidden: clean(self.hidden),
+            no_first_solve: clean(self.no_first_solve),
+        }
+    }
 }
 
 /// The ESC/POS printer every ticket goes to.

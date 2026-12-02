@@ -1,4 +1,4 @@
-use bode_core::domjudge::{Balloon, ContestState, Team};
+use bode_core::domjudge::{Balloon, ContestState, Group, Team};
 
 #[test]
 fn balloon_deserializes() {
@@ -47,4 +47,22 @@ fn contest_parsing() {
 fn contest_state_check(json: &str, expected_state: bool) {
     let s: ContestState = serde_json::from_str(json).unwrap();
     assert_eq!(s.is_frozen(), expected_state, "state: {json}")
+}
+
+#[test]
+fn group_from_domjudge() {
+    // As DOMjudge `main` answers `/contests/demo/groups`, shortened.
+    let json = r##"[
+        {"hidden":false,"types":["scoring"],"id":"participants","icpc_id":null,"name":"Participants","sortorder":0},
+        {"hidden":true,"id":"system","name":"System","color":"#ff2bea"},
+        {"id":"old","name":"Without the hidden field"}
+    ]"##;
+
+    let groups: Vec<Group> = serde_json::from_str(json).unwrap();
+
+    assert_eq!(groups[0].id, "participants");
+    assert_eq!(groups[0].name, "Participants");
+    assert!(!groups[0].hidden);
+    assert!(groups[1].hidden);
+    assert!(!groups[2].hidden);
 }

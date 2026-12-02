@@ -1,11 +1,13 @@
-use crate::{Route, api, components::use_toasts};
-use bode_core::settings::{DomjudgeConnection, PrinterSettings};
+use crate::components::{GroupPicker, use_toasts};
+use crate::{Route, api};
+use bode_core::settings::{DomjudgeConnection, GroupFilters, PrinterSettings};
 use dioxus::prelude::*;
 
 #[component]
 pub fn Settings() -> Element {
     let current = use_server_future(api::domjudge_connection)?;
     let printer = use_server_future(api::printer_settings)?;
+    let filters = use_server_future(api::group_filters)?;
     let print_jobs = use_server_future(api::print_jobs_enabled)?;
 
     rsx! {
@@ -19,6 +21,14 @@ pub fn Settings() -> Element {
                 Some(Err(e)) => {
                     let message = api::error_message(&e);
                     rsx! { p { class: "text-red-800", "Can't load the settings: {message}" } }
+                }
+                None => rsx! {},
+            }
+            match filters() {
+                Some(Ok(current)) => rsx! { GroupFiltersForm { current } },
+                Some(Err(e)) => {
+                    let message = api::error_message(&e);
+                    rsx! { p { class: "text-red-800", "Can't load the group filters: {message}" } }
                 }
                 None => rsx! {},
             }
@@ -235,6 +245,86 @@ fn PrintJobsForm(enabled: bool) -> Element {
                 disabled: saving(),
                 if saving() { "Saving…" } else { "Save" }
             }
+        }
+    }
+}
+
+/// Which DOMjudge groups' balloons Bode hides, and which never count as first
+/// solve. Groups load from DOMjudge separately, so the form works without them.
+#[component]
+fn GroupFiltersForm(current: GroupFilters) -> Element {
+    let toasts = use_toasts();
+    let sorted = |ids: &std::collections::HashSet<String>| {
+        let mut ids: Vec<String> = ids.iter().cloned().collect();
+        ids.sort();
+        ids
+    };
+    let hidden = use_signal(|| sorted(&current.hidden));
+    let no_first_solve = use_signal(|| sorted(&current.no_first_solve));
+    let groups = use_resource(api::domjudge_groups);
+    let mut saving = use_signal(|| false);
+
+    let save = move |event: FormEvent| async move {
+        event.prevent_default();
+        let filters = GroupFilters {
+            hidden: hidden().into_iter().collect(),
+            no_first_solve: no_first_solve().into_iter().collect(),
+        };
+        saving.set(true);
+        match api::set_group_filters(filters).await {
+            Ok(()) => toasts.info("Group filters saved."),
+            Err(e) => toasts.error(api::error_message(&e)),
+        };
+        saving.set(false);
+    };
+
+    let (list, problem) = match &*groups.read() {
+        Some(Ok(Some(list))) => (Some(list.clone()), None),
+        Some(Ok(None)) => (
+            None,
+            Some("Set up the DOMjudge connection to pick from its groups.".to_string()),
+        ),
+        Some(Err(e)) => (
+            None,
+            Some(format!(
+                "Can't load the groups from DOMjudge: {}",
+                api::error_message(e)
+            )),
+        ),
+        None => (None, None),
+    };
+
+    rsx! {
+        form { class: "flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-4 shadow-sm",
+            onsubmit: save,
+            h2 { class: "text-lg font-semibold", "Group filters" }
+            if let Some(problem) = problem {
+                p { class: "text-sm text-orange-800", "{problem} You can still type group ids." }
+            }
+            PickerField { label: "Hidden groups", hint: "Their balloons aren't shown or printed, e.g. jury and system. Showing a group again doesn't print its existing balloons.",
+                GroupPicker { label: "Hidden groups", selected: hidden, groups: list.clone() }
+            }
+            PickerField { label: "No first solve", hint: "Their solves never count as first solve, e.g. observers. First solve isn't shown yet.",
+                GroupPicker { label: "No first solve", selected: no_first_solve, groups: list }
+            }
+            button { class: "self-start rounded bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-50",
+                r#type: "submit",
+                disabled: saving(),
+                if saving() { "Saving…" } else { "Save" }
+            }
+        }
+    }
+}
+
+/// Like [`Field`], but not a `<label>`: clicking a label presses the first
+/// button inside it, which would remove a chip.
+#[component]
+fn PickerField(label: String, hint: String, children: Element) -> Element {
+    rsx! {
+        div { class: "flex flex-col gap-1",
+            span { class: "font-medium", "{label}" }
+            {children}
+            span { class: "text-sm text-gray-600", "{hint}" }
         }
     }
 }

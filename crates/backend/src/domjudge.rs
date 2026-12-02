@@ -114,6 +114,10 @@ impl Client {
         self.get("teams").await
     }
 
+    pub async fn fetch_groups(&self) -> Result<Vec<bode_core::domjudge::Group>, reqwest::Error> {
+        self.get("groups").await
+    }
+
     pub async fn fetch_problems(
         &self,
     ) -> Result<Vec<bode_core::domjudge::ContestProblem>, reqwest::Error> {
