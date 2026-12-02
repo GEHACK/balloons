@@ -1,6 +1,7 @@
 //! The print queue: one ticket at a time, with retries, and automatic
 //! printing of new balloons.
 
+use crate::clock::now;
 use crate::printer::print_png;
 use crate::store::Store;
 use crate::ticket::{Renderer, TicketData};
@@ -139,9 +140,4 @@ impl Printing {
             }
         }
     }
-}
-
-/// Local time; the contest timezone setting comes later.
-fn now(format: &str) -> String {
-    jiff::ZonedDateTime::now().strftime(format).to_string()
 }

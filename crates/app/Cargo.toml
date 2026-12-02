@@ -13,10 +13,11 @@ gloo-timers = { version = "0.3.0", features = ["futures"] }
 # Server only, enabled by the `server` feature.
 anyhow = { version = "1.0.104", optional = true }
 bode-backend = { path = "../backend", optional = true }
+serde_json = { version = "1.0.154", optional = true }
 tokio = { version = "1.54.1", features = ["rt-multi-thread"], optional = true }
 tokio-stream = { version = "0.1.19", optional = true }
 
 [features]
 default = ["web"]
 web = ["dioxus/web"]
-server = ["dioxus/server", "dep:anyhow", "dep:bode-backend", "dep:tokio", "dep:tokio-stream"]
+server = ["dioxus/server", "dep:anyhow", "dep:bode-backend", "dep:serde_json", "dep:tokio", "dep:tokio-stream"]

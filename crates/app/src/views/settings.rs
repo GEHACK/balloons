@@ -6,6 +6,7 @@ use dioxus::prelude::*;
 pub fn Settings() -> Element {
     let current = use_server_future(api::domjudge_connection)?;
     let printer = use_server_future(api::printer_settings)?;
+    let print_jobs = use_server_future(api::print_jobs_enabled)?;
 
     rsx! {
         main { class: "mx-auto flex max-w-xl flex-col gap-4 p-4",
@@ -26,6 +27,14 @@ pub fn Settings() -> Element {
                 Some(Err(e)) => {
                     let message = api::error_message(&e);
                     rsx! { p { class: "text-red-800", "Can't load the printer settings: {message}" } }
+                }
+                None => rsx! {},
+            }
+            match print_jobs() {
+                Some(Ok(enabled)) => rsx! { PrintJobsForm { enabled } },
+                Some(Err(e)) => {
+                    let message = api::error_message(&e);
+                    rsx! { p { class: "text-red-800", "Can't load the print job settings: {message}" } }
                 }
                 None => rsx! {},
             }
@@ -179,6 +188,47 @@ fn PrinterForm(current: PrinterSettings) -> Element {
             }
             p { class: "text-sm text-gray-600",
                 "Balloons already in the list when you turn this on are not printed; use Print on their card."
+            }
+            button { class: "self-start rounded bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-50",
+                r#type: "submit",
+                disabled: saving(),
+                if saving() { "Saving…" } else { "Save" }
+            }
+        }
+    }
+}
+
+/// Whether Bode registers team prints from its webhook (cuproxy).
+#[component]
+fn PrintJobsForm(enabled: bool) -> Element {
+    let toasts = use_toasts();
+    let mut enabled = use_signal(|| enabled);
+    let mut saving = use_signal(|| false);
+
+    let save = move |event: FormEvent| async move {
+        event.prevent_default();
+        saving.set(true);
+        match api::set_print_jobs_enabled(enabled()).await {
+            Ok(()) => toasts.info("Print job settings saved."),
+            Err(e) => toasts.error(api::error_message(&e)),
+        };
+        saving.set(false);
+    };
+
+    rsx! {
+        form { class: "flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-4 shadow-sm",
+            onsubmit: save,
+            h2 { class: "text-lg font-semibold", "Print jobs" }
+            label { class: "flex items-center gap-2",
+                input { r#type: "checkbox", checked: enabled(),
+                    onchange: move |e| enabled.set(e.checked()),
+                }
+                span { class: "font-medium", "Register team print jobs" }
+            }
+            p { class: "text-sm text-gray-600",
+                "Print jobs come in through cuproxy's webhook, POST /api/print-jobs. When this is off, "
+                "their cover sheets get no barcode, and the print job list is hidden. Jobs registered "
+                "earlier come back when you turn it on again."
             }
             button { class: "self-start rounded bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-50",
                 r#type: "submit",

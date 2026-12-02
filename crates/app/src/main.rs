@@ -4,6 +4,8 @@ mod live;
 #[cfg(feature = "server")]
 mod server;
 mod views;
+#[cfg(feature = "server")]
+mod webhook;
 
 use components::ToastHost;
 use dioxus::prelude::*;

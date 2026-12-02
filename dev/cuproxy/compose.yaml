@@ -1,0 +1,21 @@
+# cuproxy, the print proxy that puts a cover sheet on every team print, set up
+# like on the contest (genix modules/geproxy/cuproxy.nix) but with only Bode's
+# webhook. Prints to printer-mock's IPP queue and calls Bode's dev server on
+# the host. Start with `just cuproxy-up`, after `just printer-up`.
+
+name: bode-cuproxy
+
+services:
+  cuproxy:
+    build: .
+    ports:
+      - 6320:631 # IPP; any queue name works
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    environment:
+      PRINTER_TO: host.docker.internal:6310/printers/SinkPrinter
+      WEBHOOKS_TO_CALL: printjob;POST;http://host.docker.internal:${BODE_PORT:-8080}/api/print-jobs
+      TYPST_TEMPLATE: /cover.typ
+      LOG_LEVEL: debug
+    volumes:
+      - ./cover.typ:/cover.typ:ro

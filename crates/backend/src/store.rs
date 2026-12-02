@@ -2,6 +2,7 @@
 
 use crate::domjudge::Config;
 use bode_core::balloon::Ticket;
+use bode_core::print_job::PrintJob;
 use bode_core::settings::{GroupFilters, PrinterSettings, Settings};
 use sqlx::{SqlitePool, sqlite::SqliteConnectOptions};
 use std::collections::HashMap;
@@ -120,8 +121,7 @@ impl Store {
             .map(|row| {
                 let ticket = match (row.error, row.printed_at) {
                     (Some(error), _) => Ticket::Failed(error),
-                    // "YYYY-MM-DD HH:MM:SS" shown as "HH:MM".
-                    (None, Some(at)) => Ticket::Printed(at.get(11..16).unwrap_or(&at).to_string()),
+                    (None, Some(at)) => Ticket::Printed(hours_minutes(&at)),
                     (None, None) => Ticket::NotPrinted,
                 };
                 (row.balloon_id, ticket)
@@ -179,6 +179,77 @@ impl Store {
         Ok(())
     }
 
+    /// Whether the webhook registers print jobs.
+    pub async fn print_jobs_enabled(&self) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar!(r#"SELECT print_jobs AS "print_jobs: bool" FROM settings"#)
+            .fetch_one(&self.pool)
+            .await
+    }
+
+    pub async fn set_print_jobs_enabled(&self, enabled: bool) -> Result<(), sqlx::Error> {
+        sqlx::query!("UPDATE settings SET print_jobs = ?", enabled)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Records a print job and returns its id. `received_at` is local time as
+    /// `YYYY-MM-DD HH:MM:SS`.
+    pub async fn add_print_job(
+        &self,
+        team_name: Option<&str>,
+        ip: Option<&str>,
+        received_at: &str,
+    ) -> Result<u32, sqlx::Error> {
+        let row = sqlx::query!(
+            r#"INSERT INTO print_jobs (team_name, ip, received_at) VALUES (?, ?, ?)
+               RETURNING id AS "id: u32""#,
+            team_name,
+            ip,
+            received_at,
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(row.id)
+    }
+
+    pub async fn print_jobs(&self) -> Result<Vec<PrintJob>, sqlx::Error> {
+        let rows = sqlx::query!(
+            r#"SELECT id AS "id: u32", team_name, ip, received_at,
+                      delivered AS "delivered: bool"
+               FROM print_jobs ORDER BY id"#
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| PrintJob {
+                id: row.id,
+                team_name: row.team_name,
+                ip: row.ip,
+                received_at: hours_minutes(&row.received_at),
+                done: row.delivered,
+            })
+            .collect())
+    }
+
+    /// `false` if there is no such print job.
+    pub async fn set_print_job_delivered(
+        &self,
+        id: u32,
+        delivered: bool,
+    ) -> Result<bool, sqlx::Error> {
+        let updated = sqlx::query!(
+            "UPDATE print_jobs SET delivered = ? WHERE id = ?",
+            delivered,
+            id
+        )
+        .execute(&self.pool)
+        .await?
+        .rows_affected();
+        Ok(updated > 0)
+    }
+
     pub async fn group_filters(&self) -> Result<GroupFilters, sqlx::Error> {
         let mut filters = GroupFilters::default();
         let rows = sqlx::query!("SELECT group_id, filter FROM group_filters")
@@ -224,4 +295,9 @@ impl Store {
         tx.commit().await?;
         Ok(())
     }
+}
+
+/// "YYYY-MM-DD HH:MM:SS" as "HH:MM".
+fn hours_minutes(at: &str) -> String {
+    at.get(11..16).unwrap_or(at).to_string()
 }

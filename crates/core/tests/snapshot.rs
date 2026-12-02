@@ -1,4 +1,5 @@
 use bode_core::balloon::Balloon;
+use bode_core::print_job::PrintJob;
 use bode_core::snapshot::{DomjudgeStatus, Snapshot};
 
 fn balloon(id: u32) -> Balloon {
@@ -15,11 +16,22 @@ fn balloon(id: u32) -> Balloon {
     }
 }
 
+fn print_job(id: u32) -> PrintJob {
+    PrintJob {
+        id,
+        team_name: None,
+        ip: Some("10.0.0.2".to_string()),
+        received_at: "12:00".to_string(),
+        done: false,
+    }
+}
+
 fn ok(balloons: Vec<Balloon>, frozen: bool) -> Snapshot {
     Snapshot {
         balloons,
         frozen,
         status: DomjudgeStatus::Ok,
+        ..Default::default()
     }
 }
 
@@ -58,6 +70,19 @@ fn error_keeps_balloons_and_frozen() {
         current.status,
         DomjudgeStatus::Error("connection refused".to_string())
     );
+}
+
+#[test]
+fn error_takes_print_jobs() {
+    let mut current = ok(vec![balloon(1)], false);
+    let new = Snapshot {
+        print_jobs: Some(vec![print_job(1)]),
+        ..error("connection refused")
+    };
+
+    assert!(current.merge(new));
+    assert_eq!(current.balloons, vec![balloon(1)]);
+    assert_eq!(current.print_jobs, Some(vec![print_job(1)]));
 }
 
 #[test]

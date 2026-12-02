@@ -36,6 +36,25 @@ pub async fn set_delivered(balloon_id: u32, delivered: bool) -> Result<(), Serve
         .map_err(server_error)
 }
 
+#[post("/api/print-jobs/delivered", store: Extension<Store>, tracker: Extension<Arc<Tracker>>)]
+pub async fn set_print_job_delivered(id: u32, delivered: bool) -> Result<(), ServerFnError> {
+    bode_backend::print_jobs::set_delivered(&store, &tracker, id, delivered)
+        .await
+        .map_err(server_error)
+}
+
+#[get("/api/settings/print-jobs", store: Extension<Store>)]
+pub async fn print_jobs_enabled() -> Result<bool, ServerFnError> {
+    store.print_jobs_enabled().await.map_err(server_error)
+}
+
+#[post("/api/settings/print-jobs", store: Extension<Store>, tracker: Extension<Arc<Tracker>>)]
+pub async fn set_print_jobs_enabled(enabled: bool) -> Result<(), ServerFnError> {
+    bode_backend::print_jobs::set_enabled(&store, &tracker, enabled)
+        .await
+        .map_err(server_error)
+}
+
 /// `None` until a connection is saved. Never includes the password.
 #[get("/api/settings/domjudge", store: Extension<Store>)]
 pub async fn domjudge_connection() -> Result<Option<DomjudgeConnection>, ServerFnError> {

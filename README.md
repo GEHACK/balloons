@@ -13,7 +13,7 @@ A Cargo workspace:
 | Crate | Package | Purpose |
 | --- | --- | --- |
 | `crates/core` | `bode-core` | Shared types and pure logic. Compiles for both the server and the browser (wasm), so no IO. |
-| `crates/backend` | `bode-backend` | Server-only logic: DOMjudge client, SQLite store, the tracker that turns them into snapshots, and ticket printing. |
+| `crates/backend` | `bode-backend` | Server-only logic: DOMjudge client, SQLite store, the tracker that turns them into snapshots, ticket printing and print jobs. |
 | `crates/app` | `bode` | Dioxus fullstack app: web UI, server functions, server entry point. |
 
 `templates/balloon.typ` is the Typst ticket template. Its barcode package (`tiaoma`, from Typst Universe) and font (Liberation Sans) are vendored next to it and compiled into the binary, so printing needs no internet and looks the same on every server. `cargo run -p bode-backend --example render_ticket` writes an example ticket to `ticket.png`.
@@ -47,6 +47,33 @@ just printer-down           # stop it (just printer-reset also deletes the jobs)
 ```
 
 It takes ESC/POS on `localhost:9100` and IPP on `ipp://localhost:6310/printers/SinkPrinter`, and renders raster images and cuts but none of a real printer's quirks: test tickets on the contest printer too.
+
+cuproxy (`dev/cuproxy/`), at the commit genix deploys and with genix's cover sheet, prints to printer-mock's IPP queue and calls Bode's webhook:
+
+```sh
+just cuproxy-up             # start it, after just printer-up; calls Bode on BODE_PORT (default 8080)
+just cuproxy-print          # print a test page through it, like a team machine
+just cuproxy-down           # stop it
+```
+
+The dev setup has no loom, so covers say "Not found" instead of a team name, and every print comes from Docker's gateway address.
+
+## Print jobs
+
+Bode tracks team prints through a webhook, `POST /api/print-jobs`. It's made for cuproxy, which calls it for every print, but anything that can POST JSON can use it.
+
+- **Request:** a flat JSON object. Bode reads the team from `name` and the machine from `requesting_ip`, falling back to the first address in `X-Forwarded-For`. Every field is optional and other fields are ignored. An invalid body still registers a job, without a team name: a print is happening either way.
+- **Answer:** `{"print_job_id": "P<id>"}`. cuproxy adds the fields of the answer to its cover data, and the cover template prints this one as a barcode. Scanning it marks the job delivered.
+- **No authentication**, like the rest of Bode: it only runs on the admin network.
+- **Can be turned off** in the settings (on by default). Bode then registers nothing and answers with an empty code, so the cover gets no barcode rather than the machine's previous one, and the print job list is hidden. Jobs registered earlier come back when it's turned on again.
+
+On the contest, cuproxy gets Bode as its own `&&` group in `WEBHOOKS_TO_CALL`, not chained after loom's `info` with `|`: cuproxy drops the rest of a chain when a hook fails, and `info` fails for machines without a seated team:
+
+```
+info;GET;https://loom…/api/team-info/{{requesting_ip}}&&printjob;POST;http://127.0.0.1:8090/api/print-jobs
+```
+
+cuproxy keeps cover data per machine. If Bode doesn't answer, the cover prints that machine's previous code, and the new job is missing from Bode: deliver it by hand.
 
 ## Open problems
 

@@ -109,3 +109,19 @@ printer-down:
 # Stop the fake printer and delete its captured jobs
 printer-reset:
     {{printer}} down -v
+
+cuproxy := "docker compose -f dev/cuproxy/compose.yaml"
+
+# Start cuproxy in front of the fake printer (needs `just printer-up`); it calls Bode on BODE_PORT (default 8080)
+cuproxy-up:
+    {{cuproxy}} up -d --build
+    @echo "ipp: ipp://localhost:6320/printers/contest"
+
+# Print a test page through cuproxy, like a team machine does
+cuproxy-print:
+    ipptool -tv -f /usr/share/cups/ipptool/document-a4.pdf ipp://localhost:6320/printers/contest print-job.test | grep -E 'job-id|PASS|FAIL'
+    @echo "printed; see http://localhost:8081"
+
+# Stop cuproxy
+cuproxy-down:
+    {{cuproxy}} down

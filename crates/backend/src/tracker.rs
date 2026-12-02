@@ -4,6 +4,7 @@ use crate::{domjudge::Client, store::Store};
 use anyhow::Context;
 use bode_core::{
     balloon::{Balloon, Ticket, from_domjudge},
+    print_job::PrintJob,
     snapshot::{DomjudgeStatus, Snapshot},
 };
 use std::collections::{HashMap, HashSet};
@@ -67,6 +68,13 @@ impl Tracker {
             };
             let mut new = refresh(&self.store).await;
             apply_tickets(&mut new.balloons, &self.tickets().await);
+            new.print_jobs = match self.print_jobs().await {
+                Ok(jobs) => jobs,
+                Err(e) => {
+                    eprintln!("reading print jobs: {e:#}");
+                    self.sender.borrow().print_jobs.clone()
+                }
+            };
             self.sender.send_if_modified(|current| current.merge(new));
         }
     }
@@ -107,6 +115,28 @@ impl Tracker {
         let tickets = self.tickets().await;
         self.sender
             .send_if_modified(|current| apply_tickets(&mut current.balloons, &tickets));
+    }
+
+    /// Publishes the stored print jobs now, without waiting for a refresh.
+    pub async fn publish_print_jobs(&self) {
+        match self.print_jobs().await {
+            Ok(jobs) => {
+                self.sender.send_if_modified(|current| {
+                    let changed = current.print_jobs != jobs;
+                    current.print_jobs = jobs;
+                    changed
+                });
+            }
+            Err(e) => eprintln!("reading print jobs: {e:#}"),
+        }
+    }
+
+    /// The stored print jobs, or `None` while they are turned off.
+    async fn print_jobs(&self) -> anyhow::Result<Option<Vec<PrintJob>>> {
+        if !self.store.print_jobs_enabled().await? {
+            return Ok(None);
+        }
+        Ok(Some(self.store.print_jobs().await?))
     }
 
     /// Stored ticket states, with printing ones on top. On a database error
@@ -187,5 +217,6 @@ async fn fetch(store: &Store) -> anyhow::Result<Option<Snapshot>> {
         balloons,
         frozen,
         status: DomjudgeStatus::Ok,
+        ..Default::default()
     }))
 }

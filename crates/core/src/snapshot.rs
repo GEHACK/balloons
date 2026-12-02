@@ -1,12 +1,15 @@
 //! The state Bode shows, as one value.
 
 use crate::balloon::Balloon;
+use crate::print_job::PrintJob;
 use serde::{Deserialize, Serialize};
 
 /// Everything Bode knows at one moment, published after each refresh.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Snapshot {
     pub balloons: Vec<Balloon>,
+    /// `None` while print jobs are turned off.
+    pub print_jobs: Option<Vec<PrintJob>>,
     pub frozen: bool,
     pub status: DomjudgeStatus,
 }
@@ -25,11 +28,13 @@ pub enum DomjudgeStatus {
 impl Snapshot {
     /// Takes in a freshly fetched snapshot and reports whether anything
     /// changed. On an error the balloons and `frozen` are kept, so a DOMjudge
-    /// hiccup doesn't empty the screen.
+    /// hiccup doesn't empty the screen. Print jobs don't come from DOMjudge, so
+    /// they are always taken.
     pub fn merge(&mut self, new: Snapshot) -> bool {
         let wanted = match new.status {
             DomjudgeStatus::Error(e) => Snapshot {
                 status: DomjudgeStatus::Error(e),
+                print_jobs: new.print_jobs,
                 ..self.clone()
             },
             _ => new,

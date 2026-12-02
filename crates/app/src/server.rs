@@ -1,10 +1,11 @@
 //! Server entry point: starts the tracker and the print queue, then serves
 //! the app.
 
+use crate::webhook;
 use anyhow::Context;
 use bode_backend::{event_feed, printing::Printing, store::Store, tracker::Tracker};
 use dioxus::prelude::*;
-use dioxus::server::axum::Extension;
+use dioxus::server::axum::{Extension, routing::post};
 use std::sync::Arc;
 
 pub fn run(app: fn() -> Element) -> anyhow::Result<()> {
@@ -19,6 +20,7 @@ pub fn run(app: fn() -> Element) -> anyhow::Result<()> {
             (store.clone(), Arc::clone(&tracker), Arc::clone(&printing));
         async move {
             Ok(dioxus::server::router(app)
+                .route(webhook::PATH, post(webhook::register))
                 .layer(Extension(store))
                 .layer(Extension(tracker))
                 .layer(Extension(printing)))
