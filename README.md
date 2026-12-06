@@ -127,4 +127,4 @@ docker run -d -p 127.0.0.1:8090:8080 -v bode:/data -e TZ=Europe/Amsterdam ghcr.i
 docker build -t bode .      # or build it locally
 ```
 
-The image listens on all interfaces (`IP=0.0.0.0`), runs as an unprivileged user and keeps its database in the `/data` volume. Without `TZ`, times on tickets and print jobs are UTC. The first build compiles `dx` and takes a while; later builds reuse it. Outside Docker, `dx bundle --web --release` in `crates/app` produces the same: a `server` binary that serves the `public` directory next to it.
+The image listens on all interfaces (`IP=0.0.0.0`), runs as an unprivileged user and keeps its database in the `/data` volume. Without `TZ`, times on tickets and print jobs are UTC. A local `docker build` compiles everything, `dx` included, so the first one takes a while. CI instead bundles on the runner, where its Rust cache keeps the compiled dependencies between runs, and only packages the result (the Dockerfile's `prebuilt` target). Outside Docker, `dx bundle --web --release` in `crates/app` produces the same: a `server` binary that serves the `public` directory next to it.
