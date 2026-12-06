@@ -3,6 +3,7 @@
 
 pub mod balloon;
 pub mod domjudge;
+pub mod map;
 pub mod print_job;
 pub mod scan;
 pub mod settings;

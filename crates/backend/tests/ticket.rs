@@ -9,6 +9,7 @@ fn ticket() -> TicketData {
         first_solve: false,
         solved: vec![("A".into(), true), ("C".into(), false)],
         issued_at: "01-12-2026 14:02".into(),
+        map: None,
     }
 }
 
@@ -39,4 +40,32 @@ fn renders_without_a_location() {
     Renderer::new()
         .render(&ticket, 576)
         .expect("rendering failed");
+}
+
+#[test]
+fn a_map_makes_the_ticket_taller() {
+    let renderer = Renderer::new();
+    let without = renderer.render(&ticket(), 576).unwrap();
+    // Any PNG will do as a map: use a ticket.
+    let with = TicketData {
+        map: Some(without.clone()),
+        ..ticket()
+    };
+    let with = renderer.render(&with, 576).unwrap();
+
+    assert!(png_size(&with).1 > png_size(&without).1);
+}
+
+#[test]
+fn a_map_that_is_no_image_is_left_out() {
+    let renderer = Renderer::new();
+    let without = renderer.render(&ticket(), 576).unwrap();
+    let broken = TicketData {
+        map: Some(b"<html>Not Found</html>".to_vec()),
+        ..ticket()
+    };
+
+    let png = renderer.render(&broken, 576).expect("rendering failed");
+
+    assert_eq!(png_size(&png), png_size(&without));
 }

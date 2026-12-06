@@ -2,8 +2,9 @@
 
 use crate::domjudge::Config;
 use bode_core::balloon::Ticket;
+use bode_core::map::MapUrl;
 use bode_core::print_job::PrintJob;
-use bode_core::settings::{GroupFilters, PrinterSettings, Settings};
+use bode_core::settings::{GroupFilters, PrinterSettings};
 use sqlx::{SqlitePool, sqlite::SqliteConnectOptions};
 use std::collections::HashMap;
 use std::path::Path;
@@ -58,24 +59,31 @@ impl Store {
     }
 
     /// The row always exists: the migration inserts it with defaults.
-    pub async fn settings(&self) -> Result<Settings, sqlx::Error> {
-        sqlx::query_as!(Settings, "SELECT timezone, loom_url FROM settings")
+    pub async fn map_url(&self) -> Result<MapUrl, sqlx::Error> {
+        let url = sqlx::query_scalar!("SELECT map_url FROM settings")
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(MapUrl(url))
+    }
+
+    pub async fn set_map_url(&self, url: &MapUrl) -> Result<(), sqlx::Error> {
+        sqlx::query!("UPDATE settings SET map_url = ?", url.0)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Whether tickets get a map.
+    pub async fn map_enabled(&self) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar!(r#"SELECT map AS "map: bool" FROM settings"#)
             .fetch_one(&self.pool)
             .await
     }
 
-    pub async fn set_settings(&self, settings: &Settings) -> Result<(), sqlx::Error> {
-        sqlx::query!(
-            "INSERT INTO settings (id, timezone, loom_url)
-             VALUES (1, ?, ?)
-             ON CONFLICT (id) DO UPDATE SET
-               timezone = excluded.timezone,
-               loom_url = excluded.loom_url",
-            settings.timezone,
-            settings.loom_url,
-        )
-        .execute(&self.pool)
-        .await?;
+    pub async fn set_map_enabled(&self, enabled: bool) -> Result<(), sqlx::Error> {
+        sqlx::query!("UPDATE settings SET map = ?", enabled)
+            .execute(&self.pool)
+            .await?;
         Ok(())
     }
 

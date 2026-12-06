@@ -18,6 +18,8 @@ A Cargo workspace:
 
 `templates/balloon.typ` is the Typst ticket template. Its barcode package (`tiaoma`, from Typst Universe) and font (Liberation Sans) are vendored next to it and compiled into the binary, so printing needs no internet and looks the same on every server. `cargo run -p bode-backend --example render_ticket` writes an example ticket to `ticket.png`.
 
+A ticket can show where the team sits. Bode doesn't know a seating service: the settings take a map image URL with placeholders, `{team_id}` (DOMjudge's team id) and `{location}`, such as `https://loom.gehack.nl/api/map-image?team_id={team_id}`, and the image that URL returns (PNG, JPEG or SVG) goes on the ticket. Each map is fetched once and kept until Bode restarts. If the URL fails, takes over three seconds or returns no image, the ticket prints without a map. With the "Print a map on tickets" switch off, or without a URL (the default), tickets have no map; turning the switch off keeps the URL.
+
 Automatic printing prints a ticket for a balloon Bode hasn't seen before, but only if its submission is at most five minutes old. A balloon can show up late without being a new solve: a DOMjudge setting changed (post-freeze balloons), another contest was configured, or a hidden group was shown again. Those, and solves whose judging took longer than five minutes, wait for Print on their card. The check compares DOMjudge's submit time with the Bode server's clock, so both need the right time (NTP).
 
 ## Development
@@ -110,7 +112,7 @@ Not needed for a first contest, but wanted:
 
 ## Configuration
 
-The DOMjudge connection, group filters, printers, contest timezone, scan URL and loom integration are set in the web UI and stored in SQLite. Loom is optional and off by default: when on, tickets get the team's map and print jobs without a team name are looked up by IP; when off or unreachable, tickets print without a map and print jobs fall back to the IP. Only what's needed before the database opens comes from the environment (see `.env.example`):
+The DOMjudge connection, group filters, printer, ticket map and print jobs are set in the web UI and stored in SQLite. Only what's needed before the database opens comes from the environment (see `.env.example`):
 
 | Variable | Default | Purpose |
 | --- | --- | --- |

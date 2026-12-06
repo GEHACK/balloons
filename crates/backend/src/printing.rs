@@ -2,11 +2,13 @@
 //! printing of new balloons.
 
 use crate::clock::now;
+use crate::maps::Maps;
 use crate::printer::print_png;
 use crate::store::Store;
 use crate::ticket::{Renderer, TicketData};
 use crate::tracker::Tracker;
 use anyhow::Context;
+use bode_core::balloon::Balloon;
 use bode_core::snapshot::DomjudgeStatus;
 use std::sync::Arc;
 use std::time::Duration;
@@ -35,6 +37,7 @@ pub struct Printing {
     store: Store,
     tracker: Arc<Tracker>,
     renderer: Arc<Renderer>,
+    maps: Maps,
     queue: mpsc::UnboundedSender<u32>,
     receiver: Mutex<Option<mpsc::UnboundedReceiver<u32>>>,
 }
@@ -46,6 +49,7 @@ impl Printing {
             store,
             tracker,
             renderer: Arc::new(Renderer::new()),
+            maps: Maps::new(),
             queue,
             receiver: Mutex::new(Some(receiver)),
         }
@@ -97,7 +101,8 @@ impl Printing {
             .iter()
             .find(|b| b.id == balloon_id)
             .with_context(|| format!("balloon {balloon_id} is not in the list"))?;
-        let ticket = TicketData::new(balloon, &snapshot.balloons, now("%d-%m-%Y %H:%M"));
+        let mut ticket = TicketData::new(balloon, &snapshot.balloons, now("%d-%m-%Y %H:%M"));
+        ticket.map = self.map(balloon).await;
         let settings = self
             .store
             .printer_settings()
@@ -118,6 +123,30 @@ impl Printing {
             result = self.send(&settings, &png).await;
         }
         result
+    }
+
+    /// The team's map, or `None` with maps off, without a map URL or when it
+    /// can't be fetched: a ticket without a map beats no ticket.
+    async fn map(&self, balloon: &Balloon) -> Option<Vec<u8>> {
+        let template = match (self.store.map_enabled().await, self.store.map_url().await) {
+            (Ok(false), _) => return None,
+            (Ok(true), Ok(template)) => template,
+            (Err(e), _) | (_, Err(e)) => {
+                eprintln!("reading the map setting: {e}");
+                return None;
+            }
+        };
+        let url = template.for_team(&balloon.team_id, balloon.location.as_deref())?;
+        match self.maps.fetch(&url).await {
+            Ok(map) => Some(map),
+            Err(e) => {
+                eprintln!(
+                    "ticket of balloon {}: printing without its map: {e:#}",
+                    balloon.id
+                );
+                None
+            }
+        }
     }
 
     async fn send(

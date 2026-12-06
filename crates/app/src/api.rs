@@ -3,6 +3,7 @@
 
 use bode_core::{
     domjudge::Group,
+    map::MapUrl,
     settings::{DomjudgeConnection, GroupFilters, PrinterSettings},
     snapshot::Snapshot,
 };
@@ -126,6 +127,22 @@ pub async fn set_printer_settings(settings: PrinterSettings) -> Result<(), Serve
         .set_printer_settings(&settings)
         .await
         .map_err(server_error)
+}
+
+/// Whether tickets get a map, and its URL.
+#[get("/api/settings/map", store: Extension<Store>)]
+pub async fn map_settings() -> Result<(bool, MapUrl), ServerFnError> {
+    let enabled = store.map_enabled().await.map_err(server_error)?;
+    let url = store.map_url().await.map_err(server_error)?;
+    Ok((enabled, url))
+}
+
+#[post("/api/settings/map", store: Extension<Store>)]
+pub async fn set_map_settings(enabled: bool, url: MapUrl) -> Result<(), ServerFnError> {
+    let url = url.normalized();
+    url.validate().map_err(ServerFnError::new)?;
+    store.set_map_url(&url).await.map_err(server_error)?;
+    store.set_map_enabled(enabled).await.map_err(server_error)
 }
 
 /// Queues the balloon's ticket: a first print or a reprint.
