@@ -4,7 +4,7 @@
 
 use anyhow::{Context, anyhow};
 use bode_core::balloon::Balloon;
-use typst::foundations::{Dict, IntoValue, Str};
+use typst::foundations::{Bytes, Dict, IntoValue, Str};
 use typst_as_lib::TypstEngine;
 use typst_as_lib::TypstTemplateMainFile;
 use typst_layout::PagedDocument;
@@ -33,6 +33,8 @@ pub struct TicketData {
     pub solved: Vec<(String, bool)>,
     /// When the ticket is printed, as shown on it.
     pub issued_at: String,
+    /// An image of where the team sits, if there is one.
+    pub map: Option<Vec<u8>>,
 }
 
 impl TicketData {
@@ -52,6 +54,7 @@ impl TicketData {
             first_solve: balloon.first_solve,
             solved,
             issued_at,
+            map: None,
         }
     }
 
@@ -79,6 +82,11 @@ impl TicketData {
         ]
         .into_iter()
         .map(|(key, value)| (Str::from(key), value.into_value()))
+        .chain(
+            self.map
+                .clone()
+                .map(|map| (Str::from("map"), Bytes::new(map).into_value())),
+        )
         .collect()
     }
 }
@@ -106,9 +114,27 @@ impl Renderer {
         Renderer { engine }
     }
 
-    /// A black-on-white PNG exactly `width_dots` wide. CPU-heavy: call it
-    /// from a blocking task.
+    /// A black-on-white PNG exactly `width_dots` wide. A map Typst can't use
+    /// (not an image) is left out rather than failing the ticket. CPU-heavy:
+    /// call it from a blocking task.
     pub fn render(&self, ticket: &TicketData, width_dots: u16) -> anyhow::Result<Vec<u8>> {
+        match self.render_as_is(ticket, width_dots) {
+            Err(e) if ticket.map.is_some() => {
+                eprintln!(
+                    "ticket of balloon {}: printing without its map: {e:#}",
+                    ticket.balloon_id
+                );
+                let without_map = TicketData {
+                    map: None,
+                    ..ticket.clone()
+                };
+                self.render_as_is(&without_map, width_dots)
+            }
+            result => result,
+        }
+    }
+
+    fn render_as_is(&self, ticket: &TicketData, width_dots: u16) -> anyhow::Result<Vec<u8>> {
         let document: PagedDocument = self
             .engine
             .compile_with_input(ticket.inputs(width_dots))

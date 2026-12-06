@@ -11,7 +11,7 @@
 #let delivered = sys.inputs.at("delivered", default: "A,B").split(",").map(s => s.trim()).filter(s => s != "")
 #let in-delivery = sys.inputs.at("in_delivery", default: "C").split(",").map(s => s.trim()).filter(s => s != "")
 #let is-first-solve = sys.inputs.at("first_solve", default: "false") == "true"
-#let map-path = sys.inputs.at("map_path", default: "")
+#let map = sys.inputs.at("map", default: none)
 #let page-width-mm = float(sys.inputs.at("page_width_mm", default: "80"))
 
 // --- Page setup ---
@@ -124,9 +124,9 @@
     #text(weight: "regular")[Location #location]
   ]
 
-  #if map-path != "" [
+  #if map != none [
     #v(2mm)
-    #image(map-path)
+    #image(map, width: 100%)
   ]
 
   #v(2mm)

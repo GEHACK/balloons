@@ -1,5 +1,6 @@
 use crate::components::{GroupPicker, Header, ui, use_toasts};
 use crate::{Route, api};
+use bode_core::map::MapUrl;
 use bode_core::settings::{DomjudgeConnection, GroupFilters, PrinterSettings};
 use dioxus::prelude::*;
 
@@ -9,6 +10,7 @@ pub fn Settings() -> Element {
     let printer = use_server_future(api::printer_settings)?;
     let filters = use_server_future(api::group_filters)?;
     let print_jobs = use_server_future(api::print_jobs_enabled)?;
+    let map = use_server_future(api::map_settings)?;
 
     rsx! {
         Header {
@@ -52,6 +54,18 @@ pub fn Settings() -> Element {
                     let message = api::error_message(&e);
                     rsx! {
                         p { class: "text-bad-fg", "Can't load the printer settings: {message}" }
+                    }
+                }
+                None => rsx! {},
+            }
+            match map() {
+                Some(Ok((enabled, url))) => rsx! {
+                    MapForm { enabled, url }
+                },
+                Some(Err(e)) => {
+                    let message = api::error_message(&e);
+                    rsx! {
+                        p { class: "text-bad-fg", "Can't load the map setting: {message}" }
                     }
                 }
                 None => rsx! {},
@@ -397,6 +411,65 @@ fn PickerField(label: String, hint: String, children: Element) -> Element {
             span { class: "font-medium", "{label}" }
             {children}
             span { class: "text-sm text-muted", "{hint}" }
+        }
+    }
+}
+
+/// Where the map on a ticket comes from.
+#[component]
+fn MapForm(enabled: bool, url: MapUrl) -> Element {
+    let toasts = use_toasts();
+    let mut enabled = use_signal(|| enabled);
+    let mut url = use_signal(|| url.0.clone());
+    let mut saving = use_signal(|| false);
+
+    let save = move |event: FormEvent| async move {
+        event.prevent_default();
+        let map = MapUrl(url()).normalized();
+        if let Err(problem) = map.validate() {
+            toasts.error(problem);
+            return;
+        }
+        saving.set(true);
+        match api::set_map_settings(enabled(), map).await {
+            Ok(()) => toasts.info("Map setting saved."),
+            Err(e) => toasts.error(api::error_message(&e)),
+        };
+        saving.set(false);
+    };
+
+    rsx! {
+        form { class: "flex flex-col gap-3 p-4 {ui::PANEL}", onsubmit: save,
+            h2 { class: "text-lg font-semibold", "Ticket map" }
+            label { class: "flex items-center gap-2",
+                input {
+                    r#type: "checkbox",
+                    checked: enabled(),
+                    onchange: move |e| enabled.set(e.checked()),
+                }
+                span { class: "font-medium", "Print a map on tickets" }
+            }
+            Field {
+                label: "Map image URL",
+                hint: "Bode fills in {{team_id}} (DOMjudge's team id) and {{location}}, and prints the image it gets back on the ticket: PNG, JPEG or SVG. Off, or with an empty URL, tickets have no map; the URL is kept while off. If the URL fails or takes over 3 seconds, the ticket prints without a map.",
+                input {
+                    class: ui::INPUT,
+                    r#type: "url",
+                    value: "{url}",
+                    placeholder: "https://loom.gehack.nl/api/map-image?team_id={{team_id}}",
+                    oninput: move |e| url.set(e.value()),
+                }
+            }
+            button {
+                class: ui::BUTTON_SAVE,
+                r#type: "submit",
+                disabled: saving(),
+                if saving() {
+                    "Saving…"
+                } else {
+                    "Save"
+                }
+            }
         }
     }
 }

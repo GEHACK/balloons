@@ -13,6 +13,7 @@ fn png() -> Vec<u8> {
         first_solve: false,
         solved: vec![("A".into(), false)],
         issued_at: "01-12-2026 14:02".into(),
+        map: None,
     };
     Renderer::new().render(&ticket, 384).unwrap()
 }

@@ -4,7 +4,8 @@ use std::collections::HashSet;
 
 use bode_backend::domjudge::Config;
 use bode_core::balloon::Ticket;
-use bode_core::settings::{GroupFilters, PrinterSettings, Settings};
+use bode_core::map::MapUrl;
+use bode_core::settings::{GroupFilters, PrinterSettings};
 use common::fresh_store;
 
 fn sample_config() -> Config {
@@ -49,34 +50,20 @@ async fn changing_config() {
 }
 
 #[tokio::test]
-async fn fresh_settings_are_defaults() {
+async fn fresh_store_has_no_map_url() {
     let (store, _dir) = fresh_store().await;
-    let settings = store.settings().await.unwrap();
-    assert_eq!(
-        settings,
-        Settings {
-            timezone: None,
-            loom_url: "https://loom.gehack.nl".to_string(),
-        }
-    )
+    assert_eq!(store.map_url().await.unwrap(), MapUrl::default());
 }
 
 #[tokio::test]
-async fn changing_settings() {
+async fn changing_the_map_url() {
     let (store, _dir) = fresh_store().await;
-    let settings = Settings {
-        timezone: Some("Europe/Amsterdam".to_string()),
-        loom_url: "https://loom.example".to_string(),
-    };
-    store.set_settings(&settings).await.unwrap();
-    assert_eq!(store.settings().await.unwrap(), settings);
+    let url = MapUrl("https://maps.example/{team_id}.png".to_string());
+    store.set_map_url(&url).await.unwrap();
+    assert_eq!(store.map_url().await.unwrap(), url);
 
-    let cleared = Settings {
-        timezone: None,
-        ..settings
-    };
-    store.set_settings(&cleared).await.unwrap();
-    assert_eq!(store.settings().await.unwrap(), cleared)
+    store.set_map_url(&MapUrl::default()).await.unwrap();
+    assert_eq!(store.map_url().await.unwrap(), MapUrl::default());
 }
 
 fn groups(ids: &[&str]) -> HashSet<String> {
@@ -175,4 +162,13 @@ async fn tickets_record_prints_and_failures() {
         store.tickets().await.unwrap()[&1],
         Ticket::Printed("15:10".to_string())
     );
+}
+
+#[tokio::test]
+async fn map_switch_starts_on_and_round_trips() {
+    let (store, _dir) = fresh_store().await;
+    assert!(store.map_enabled().await.unwrap());
+
+    store.set_map_enabled(false).await.unwrap();
+    assert!(!store.map_enabled().await.unwrap());
 }

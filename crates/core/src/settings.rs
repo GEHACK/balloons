@@ -40,13 +40,6 @@ impl DomjudgeConnection {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct Settings {
-    /// IANA name such as `"Europe/Amsterdam"`. `None` means server time.
-    pub timezone: Option<String>,
-    pub loom_url: String,
-}
-
 /// DOMjudge groups that get special treatment, by group id. A group can be in
 /// both sets.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
