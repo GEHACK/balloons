@@ -114,5 +114,17 @@ The DOMjudge connection, group filters, printers, contest timezone, scan URL and
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `ADDR` | `:8080` | Listen address |
+| `IP` | `127.0.0.1` | Listen address |
+| `PORT` | `8080` | Listen port |
 | `STATE_DB` | `bode.db` | SQLite file holding ticket state, print jobs and settings |
+
+## Running
+
+Bode ships as a Docker image, holding the server and the web app it serves. CI (`.github/workflows/image.yml`) builds it for amd64 on every push to `main` and `rust-rewrite` and publishes it as `ghcr.io/gehack/bode`, tagged with the branch, the commit (`sha-<short>`) and, for `main`, `latest`:
+
+```sh
+docker run -d -p 127.0.0.1:8090:8080 -v bode:/data -e TZ=Europe/Amsterdam ghcr.io/gehack/bode:rust-rewrite
+docker build -t bode .      # or build it locally
+```
+
+The image listens on all interfaces (`IP=0.0.0.0`), runs as an unprivileged user and keeps its database in the `/data` volume. Without `TZ`, times on tickets and print jobs are UTC. The first build compiles `dx` and takes a while; later builds reuse it. Outside Docker, `dx bundle --web --release` in `crates/app` produces the same: a `server` binary that serves the `public` directory next to it.

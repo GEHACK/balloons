@@ -1,0 +1,10 @@
+target
+dev
+.env
+.git
+.idea
+.direnv
+*.db
+*.db-shm
+*.db-wal
+result
