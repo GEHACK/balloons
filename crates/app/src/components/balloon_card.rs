@@ -1,3 +1,4 @@
+use super::ui;
 use bode_core::balloon::{Balloon, Ticket};
 use dioxus::prelude::*;
 
@@ -11,55 +12,59 @@ pub fn BalloonCard(
 ) -> Element {
     let printing = balloon.ticket == Ticket::Printing;
     let location = balloon.location.as_deref().unwrap_or("no location");
+    let ticket = match &balloon.ticket {
+        Ticket::NotPrinted => "ticket not printed".to_string(),
+        Ticket::Printing => "printing ticket…".to_string(),
+        Ticket::Printed(at) => format!("ticket printed {at}"),
+        Ticket::Failed(_) => "ticket failed".to_string(),
+    };
 
     rsx! {
-        div { class: "flex items-center gap-4 rounded-lg border border-gray-200 bg-white p-4 shadow-sm",
+        div {
+            class: "flex items-center gap-4 px-4 py-3 {ui::PANEL}",
             class: if balloon.done { "opacity-60" },
             BalloonCircle { balloon: balloon.clone() }
             div { class: "min-w-0 flex-1",
                 div { class: "flex items-center gap-2",
                     span { class: "truncate font-semibold", "{balloon.team_name}" }
                     if balloon.first_solve {
-                        span { class: "rounded bg-yellow-300 px-2 py-0.5 text-xs font-bold", "first solve" }
+                        span { class: "rounded bg-amber-400 px-2 py-0.5 text-xs font-bold text-zinc-900",
+                            "first solve"
+                        }
                     }
                 }
-                div { class: "text-sm text-gray-600", "{location}" }
-                TicketLine { ticket: balloon.ticket.clone() }
-            }
-            button {
-                class: "rounded border border-gray-400 px-3 py-2 text-sm disabled:opacity-50",
-                disabled: printing,
-                onclick: move |_| on_print.call(()),
-                if balloon.ticket == Ticket::NotPrinted { "Print" } else { "Reprint" }
-            }
-            if balloon.done {
-                button {
-                    class: "rounded border border-gray-400 px-3 py-2 text-sm",
-                    onclick: move |_| on_set_delivered.call(false),
-                    "Undo"
+                div { class: "text-sm text-muted", "{location} · {ticket}" }
+                if let Ticket::Failed(error) = &balloon.ticket {
+                    div { class: "text-sm font-medium text-bad-fg", "{error}" }
                 }
-            } else {
+            }
+            div { class: "flex shrink-0 items-center gap-2",
                 button {
-                    class: "rounded bg-green-600 px-3 py-2 font-semibold text-white",
-                    onclick: move |_| on_set_delivered.call(true),
-                    "Delivered"
+                    class: ui::BUTTON,
+                    disabled: printing,
+                    title: "Print this ticket (again, if the first got lost)",
+                    onclick: move |_| on_print.call(()),
+                    if balloon.ticket == Ticket::NotPrinted {
+                        "Print"
+                    } else {
+                        "Reprint"
+                    }
+                }
+                if balloon.done {
+                    button {
+                        class: ui::BUTTON,
+                        onclick: move |_| on_set_delivered.call(false),
+                        "Undo"
+                    }
+                } else {
+                    button {
+                        class: ui::BUTTON_OK,
+                        onclick: move |_| on_set_delivered.call(true),
+                        "Deliver"
+                    }
                 }
             }
         }
-    }
-}
-
-#[component]
-fn TicketLine(ticket: Ticket) -> Element {
-    match ticket {
-        Ticket::NotPrinted => rsx! { div { class: "text-sm text-gray-600", "ticket not printed" } },
-        Ticket::Printing => rsx! { div { class: "text-sm text-gray-600", "printing ticket…" } },
-        Ticket::Printed(at) => {
-            rsx! { div { class: "text-sm text-gray-600", "ticket printed {at}" } }
-        }
-        Ticket::Failed(error) => rsx! {
-            div { class: "text-sm font-semibold text-red-700", "ticket not printed: {error}" }
-        },
     }
 }
 
@@ -69,7 +74,7 @@ pub fn BalloonCircle(balloon: Balloon) -> Element {
     let text = text_color(&balloon.problem_rgb);
     rsx! {
         div {
-            class: "flex size-14 shrink-0 items-center justify-center rounded-full text-2xl font-bold",
+            class: "flex size-10 shrink-0 items-center justify-center rounded-full font-bold shadow ring-1 ring-black/20",
             style: "background-color: {balloon.problem_rgb}; color: {text}",
             "{balloon.problem_label}"
         }

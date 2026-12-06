@@ -1,4 +1,7 @@
-use crate::components::{BalloonCard, PrintJobCard, ScanBox, use_toasts};
+use crate::components::{
+    BalloonCard, Header, PrintJobCard, ScanBox, StationToggles, StatusDot, ui, use_toasts,
+};
+use crate::prefs::use_prefs;
 use crate::{Route, api, live::use_live_snapshot};
 use bode_core::{
     balloon::{Balloon, Ticket},
@@ -8,10 +11,18 @@ use bode_core::{
 use dioxus::prelude::*;
 use std::collections::HashSet;
 
-/// All balloons and print jobs, still to deliver first. Stays live.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Prints,
+    Balloons,
+}
+
+/// Balloons and print jobs: still to deliver, then delivered. Stays live.
 #[component]
 pub fn Balloons() -> Element {
-    let snapshot = use_live_snapshot()?;
+    let live = use_live_snapshot()?;
+    let snapshot = live.snapshot;
+    let view = (use_prefs().view)();
     let toasts = use_toasts();
 
     let set_delivered = move |balloon: Balloon, delivered: bool| {
@@ -82,116 +93,178 @@ pub fn Balloons() -> Element {
     let Some(snapshot) = snapshot() else {
         return rsx! {};
     };
-    let mut balloons = snapshot.balloons;
-    let scan_box = rsx! {
-        ScanBox {
-            balloons: balloons.clone(),
-            print_jobs: snapshot.print_jobs.clone(),
-        }
-    };
-    balloons.sort_by_key(|b| (b.done, b.id));
-    let balloons = rsx! {
-        section { class: "flex flex-col gap-3",
-            h2 { class: "text-xl font-bold", "Balloons" }
-            {balloon_list(snapshot.status, balloons, set_delivered, print)}
-        }
-    };
+    let connected = (live.connected)();
+    let prints_on = snapshot.print_jobs.is_some();
 
-    // Two columns with print jobs, the balloons alone without.
-    let (width, columns) = match snapshot.print_jobs {
-        Some(jobs) => (
-            "max-w-6xl",
-            rsx! {
-                div { class: "grid grid-cols-2 items-start gap-6",
-                    {balloons}
-                    {print_job_list(jobs, set_print_job_delivered)}
+    // With print jobs turned off, the balloons are all there is.
+    let kinds: Vec<Kind> = match (prints_on, view.prints_first) {
+        (false, _) => vec![Kind::Balloons],
+        (true, true) => vec![Kind::Prints, Kind::Balloons],
+        (true, false) => vec![Kind::Balloons, Kind::Prints],
+    }
+    .into_iter()
+    .filter(|kind| match kind {
+        Kind::Prints => view.prints,
+        Kind::Balloons => view.balloons || !prints_on,
+    })
+    .collect();
+
+    let mut balloons = snapshot.balloons.clone();
+    balloons.sort_by_key(|b| b.id);
+    let mut jobs = snapshot.print_jobs.clone().unwrap_or_default();
+    jobs.sort_by_key(|j| j.id);
+
+    let section = |kind: Kind, done: bool| -> Element {
+        match kind {
+            Kind::Balloons => {
+                let list: Vec<Balloon> = balloons
+                    .iter()
+                    .filter(|b| b.done == done)
+                    .cloned()
+                    .collect();
+                let (title, empty) = if done {
+                    ("DELIVERED BALLOONS", "No delivered balloons yet")
+                } else {
+                    ("BALLOONS", "No balloons to deliver")
+                };
+                rsx! {
+                    ListSection { title, count: list.len(), empty,
+                        for balloon in list {
+                            BalloonCard {
+                                key: "{balloon.id}",
+                                on_set_delivered: {
+                                    let balloon = balloon.clone();
+                                    move |delivered| set_delivered(balloon.clone(), delivered)
+                                },
+                                on_print: {
+                                    let id = balloon.id;
+                                    move |_| print(id)
+                                },
+                                balloon,
+                            }
+                        }
+                    }
                 }
-            },
-        ),
-        None => ("max-w-xl", balloons),
+            }
+            Kind::Prints => {
+                let list: Vec<PrintJob> = jobs.iter().filter(|j| j.done == done).cloned().collect();
+                let (title, empty) = if done {
+                    ("DELIVERED PRINTS", "No delivered prints yet")
+                } else {
+                    ("PRINTS", "No prints to deliver")
+                };
+                rsx! {
+                    ListSection { title, count: list.len(), empty,
+                        for job in list {
+                            PrintJobCard {
+                                key: "{job.id}",
+                                on_set_delivered: {
+                                    let job = job.clone();
+                                    move |delivered| set_print_job_delivered(job.clone(), delivered)
+                                },
+                                job,
+                            }
+                        }
+                    }
+                }
+            }
+        }
     };
 
     rsx! {
-        main { class: "mx-auto flex flex-col gap-3 p-4 {width}",
-            header { class: "flex items-baseline justify-between",
-                h1 { class: "text-2xl font-bold", "Bode" }
-                Link {
-                    class: "text-blue-700 hover:underline",
-                    to: Route::Settings {},
-                    "Settings"
+        Header {
+            if prints_on {
+                StationToggles {}
+            }
+            StatusDot { connected, status: snapshot.status.clone() }
+            Link {
+                class: "text-sm text-muted hover:text-fg",
+                to: Route::Settings {},
+                "Settings"
+            }
+        }
+        main { class: "mx-auto flex max-w-5xl flex-col gap-6 px-6 py-8",
+            Banners {
+                connected,
+                status: snapshot.status.clone(),
+                frozen: snapshot.frozen,
+            }
+            ScanBox {
+                balloons: snapshot.balloons.clone(),
+                print_jobs: snapshot.print_jobs.clone(),
+            }
+            div { class: "flex flex-col gap-10",
+                for done in [false, true] {
+                    for kind in kinds.iter().copied() {
+                        {section(kind, done)}
+                    }
                 }
             }
-            {scan_box}
-            {columns}
         }
     }
 }
 
-fn print_job_list(
-    mut jobs: Vec<PrintJob>,
-    set_delivered: impl Fn(PrintJob, bool) + Copy + 'static,
-) -> Element {
-    jobs.sort_by_key(|j| (j.done, j.id));
+#[component]
+fn ListSection(title: String, count: usize, empty: String, children: Element) -> Element {
     rsx! {
-        section { class: "flex flex-col gap-3",
-            h2 { class: "text-xl font-bold", "Print jobs" }
-            if jobs.is_empty() {
-                p { class: "text-gray-600", "No print jobs yet." }
+        section {
+            h2 { class: "mb-3 {ui::HEADING}",
+                "{title} "
+                span { class: "text-subtle", "({count})" }
             }
-            for job in jobs {
-                PrintJobCard {
-                    key: "{job.id}",
-                    on_set_delivered: {
-                        let job = job.clone();
-                        move |delivered| set_delivered(job.clone(), delivered)
-                    },
-                    job,
-                }
+            if count == 0 {
+                p { class: "text-sm text-subtle italic", "{empty}" }
+            } else {
+                div { class: "flex flex-col gap-3", {children} }
             }
         }
     }
 }
 
-fn balloon_list(
-    status: DomjudgeStatus,
-    balloons: Vec<Balloon>,
-    set_delivered: impl Fn(Balloon, bool) + Copy + 'static,
-    print: impl Fn(u32) + Copy + 'static,
-) -> Element {
+/// What's wrong with the lists, for as long as it lasts, unlike a toast.
+#[component]
+fn Banners(connected: bool, status: DomjudgeStatus, frozen: bool) -> Element {
     rsx! {
+        if !connected {
+            Banner { tone: Tone::Bad,
+                "Lost the connection to Bode, reconnecting… The lists may be out of date."
+            }
+        }
         match status {
             DomjudgeStatus::Unconfigured => rsx! {
-                Banner {
+                Banner { tone: Tone::Warn,
                     "No DOMjudge connection configured. "
                     Link { class: "font-semibold underline", to: Route::Settings {}, "Set it up" }
                 }
             },
             DomjudgeStatus::Error(e) => rsx! {
-                Banner { "DOMjudge: {e}" }
+                Banner { tone: Tone::Bad, "DOMjudge: {e}. The balloons shown are the last ones Bode got." }
             },
             DomjudgeStatus::Ok => rsx! {},
         }
-        for balloon in balloons {
-            BalloonCard {
-                key: "{balloon.id}",
-                on_set_delivered: {
-                    let balloon = balloon.clone();
-                    move |delivered| set_delivered(balloon.clone(), delivered)
-                },
-                on_print: {
-                    let id = balloon.id;
-                    move |_| print(id)
-                },
-                balloon,
+        if frozen {
+            Banner { tone: Tone::Info,
+                "🧊 The scoreboard is frozen. Keep delivering balloons: new results are published at the end of the contest."
             }
         }
     }
 }
 
-/// DOMjudge's state: shown for as long as it lasts, unlike a toast.
+#[derive(Clone, Copy, PartialEq)]
+enum Tone {
+    Bad,
+    Warn,
+    Info,
+}
+
 #[component]
-fn Banner(children: Element) -> Element {
+fn Banner(tone: Tone, children: Element) -> Element {
+    let colors = match tone {
+        Tone::Bad => "border-bad-line bg-bad-bg text-bad-fg",
+        Tone::Warn => "border-warn-line bg-warn-bg text-warn-fg",
+        Tone::Info => "border-info-line bg-info-bg text-info-fg",
+    };
     rsx! {
-        div { class: "rounded border border-red-300 bg-red-50 p-3 text-red-800", {children} }
+        div { class: "rounded-lg border px-4 py-3 text-sm font-medium {colors}", {children} }
     }
 }

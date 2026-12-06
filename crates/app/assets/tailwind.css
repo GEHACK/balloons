@@ -8,8 +8,10 @@
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New',
     monospace;
     --color-red-50: oklch(97.1% 0.013 17.38);
+    --color-red-100: oklch(93.6% 0.032 17.717);
     --color-red-300: oklch(80.8% 0.114 19.571);
     --color-red-400: oklch(70.4% 0.191 22.216);
+    --color-red-500: oklch(63.7% 0.237 25.331);
     --color-red-700: oklch(50.5% 0.213 27.518);
     --color-red-800: oklch(44.4% 0.177 26.899);
     --color-red-900: oklch(39.6% 0.141 25.723);
@@ -18,11 +20,30 @@
     --color-orange-400: oklch(75% 0.183 55.934);
     --color-orange-800: oklch(47% 0.157 37.304);
     --color-orange-900: oklch(40.8% 0.123 38.172);
+    --color-amber-100: oklch(96.2% 0.059 95.617);
+    --color-amber-300: oklch(87.9% 0.169 91.605);
+    --color-amber-400: oklch(82.8% 0.189 84.429);
+    --color-amber-500: oklch(76.9% 0.188 70.08);
+    --color-amber-700: oklch(55.5% 0.163 48.998);
+    --color-amber-900: oklch(41.4% 0.112 45.904);
     --color-yellow-300: oklch(90.5% 0.182 98.111);
     --color-green-50: oklch(98.2% 0.018 155.826);
     --color-green-400: oklch(79.2% 0.209 151.711);
     --color-green-600: oklch(62.7% 0.194 149.214);
     --color-green-900: oklch(39.3% 0.095 152.535);
+    --color-emerald-100: oklch(95% 0.052 163.051);
+    --color-emerald-300: oklch(84.5% 0.143 164.978);
+    --color-emerald-500: oklch(69.6% 0.17 162.48);
+    --color-emerald-600: oklch(59.6% 0.145 163.225);
+    --color-emerald-700: oklch(50.8% 0.118 165.612);
+    --color-emerald-800: oklch(43.2% 0.095 166.913);
+    --color-emerald-900: oklch(37.8% 0.077 168.94);
+    --color-sky-100: oklch(95.1% 0.026 236.824);
+    --color-sky-200: oklch(90.1% 0.058 230.902);
+    --color-sky-300: oklch(82.8% 0.111 230.318);
+    --color-sky-700: oklch(50% 0.134 242.749);
+    --color-sky-800: oklch(44.3% 0.11 240.79);
+    --color-sky-900: oklch(39.1% 0.09 240.876);
     --color-blue-50: oklch(97% 0.014 254.604);
     --color-blue-700: oklch(48.8% 0.243 264.376);
     --color-gray-200: oklch(92.8% 0.006 264.531);
@@ -32,10 +53,22 @@
     --color-gray-600: oklch(44.6% 0.03 256.802);
     --color-gray-700: oklch(37.3% 0.034 259.733);
     --color-gray-900: oklch(21% 0.034 264.665);
+    --color-zinc-50: oklch(98.5% 0 0);
+    --color-zinc-100: oklch(96.7% 0.001 286.375);
+    --color-zinc-200: oklch(92% 0.004 286.32);
+    --color-zinc-300: oklch(87.1% 0.006 286.286);
+    --color-zinc-400: oklch(70.5% 0.015 286.067);
+    --color-zinc-500: oklch(55.2% 0.016 285.938);
+    --color-zinc-700: oklch(37% 0.013 285.805);
+    --color-zinc-800: oklch(27.4% 0.006 286.033);
+    --color-zinc-900: oklch(21% 0.006 285.885);
+    --color-zinc-950: oklch(14.1% 0.005 285.823);
+    --color-black: #000;
     --color-white: #fff;
     --spacing: 0.25rem;
     --container-sm: 24rem;
     --container-xl: 36rem;
+    --container-5xl: 64rem;
     --container-6xl: 72rem;
     --text-xs: 0.75rem;
     --text-xs--line-height: calc(1 / 0.75);
@@ -52,9 +85,56 @@
     --font-weight-medium: 500;
     --font-weight-semibold: 600;
     --font-weight-bold: 700;
+    --tracking-wider: 0.05em;
+    --radius-md: 0.375rem;
     --radius-lg: 0.5rem;
+    --animate-pulse: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
     --default-font-family: var(--font-sans);
     --default-mono-font-family: var(--font-mono);
+    --color-page: var(--color-zinc-950);
+    --color-panel: var(--color-zinc-900);
+    --color-raised: var(--color-zinc-800);
+    --color-line: var(--color-zinc-800);
+    --color-edge: var(--color-zinc-700);
+    --color-fg: var(--color-zinc-100);
+    --color-muted: var(--color-zinc-400);
+    --color-subtle: var(--color-zinc-500);
+    --color-ok-bg: color-mix(in srgb, oklch(37.8% 0.077 168.94) 35%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      --color-ok-bg: color-mix(in oklab, var(--color-emerald-900) 35%, transparent);
+    }
+    --color-ok-line: color-mix(in srgb, oklch(50.8% 0.118 165.612) 60%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      --color-ok-line: color-mix(in oklab, var(--color-emerald-700) 60%, transparent);
+    }
+    --color-ok-fg: var(--color-emerald-300);
+    --color-bad-bg: color-mix(in srgb, oklch(39.6% 0.141 25.723) 35%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      --color-bad-bg: color-mix(in oklab, var(--color-red-900) 35%, transparent);
+    }
+    --color-bad-line: color-mix(in srgb, oklch(50.5% 0.213 27.518) 60%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      --color-bad-line: color-mix(in oklab, var(--color-red-700) 60%, transparent);
+    }
+    --color-bad-fg: var(--color-red-300);
+    --color-warn-bg: color-mix(in srgb, oklch(41.4% 0.112 45.904) 35%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      --color-warn-bg: color-mix(in oklab, var(--color-amber-900) 35%, transparent);
+    }
+    --color-warn-line: color-mix(in srgb, oklch(55.5% 0.163 48.998) 60%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      --color-warn-line: color-mix(in oklab, var(--color-amber-700) 60%, transparent);
+    }
+    --color-warn-fg: var(--color-amber-300);
+    --color-info-bg: color-mix(in srgb, oklch(39.1% 0.09 240.876) 35%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      --color-info-bg: color-mix(in oklab, var(--color-sky-900) 35%, transparent);
+    }
+    --color-info-line: color-mix(in srgb, oklch(50% 0.134 242.749) 60%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      --color-info-line: color-mix(in oklab, var(--color-sky-700) 60%, transparent);
+    }
+    --color-info-fg: var(--color-sky-200);
   }
 }
 @layer base {
@@ -260,21 +340,31 @@
   .mt-1 {
     margin-top: calc(var(--spacing) * 1);
   }
+  .mb-3 {
+    margin-bottom: calc(var(--spacing) * 3);
+  }
   .ml-auto {
     margin-left: auto;
   }
   .flex {
     display: flex;
   }
-  .grid {
-    display: grid;
-  }
   .hidden {
     display: none;
   }
-  .size-14 {
-    width: calc(var(--spacing) * 14);
-    height: calc(var(--spacing) * 14);
+  .table {
+    display: table;
+  }
+  .size-2 {
+    width: calc(var(--spacing) * 2);
+    height: calc(var(--spacing) * 2);
+  }
+  .size-10 {
+    width: calc(var(--spacing) * 10);
+    height: calc(var(--spacing) * 10);
+  }
+  .h-16 {
+    height: calc(var(--spacing) * 16);
   }
   .max-h-64 {
     max-height: calc(var(--spacing) * 64);
@@ -282,8 +372,8 @@
   .w-full {
     width: 100%;
   }
-  .max-w-6xl {
-    max-width: var(--container-6xl);
+  .max-w-5xl {
+    max-width: var(--container-5xl);
   }
   .max-w-sm {
     max-width: var(--container-sm);
@@ -297,14 +387,23 @@
   .flex-1 {
     flex: 1;
   }
+  .flex-shrink {
+    flex-shrink: 1;
+  }
   .shrink-0 {
     flex-shrink: 0;
+  }
+  .border-collapse {
+    border-collapse: collapse;
+  }
+  .animate-pulse {
+    animation: var(--animate-pulse);
   }
   .cursor-pointer {
     cursor: pointer;
   }
-  .grid-cols-2 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .resize {
+    resize: both;
   }
   .flex-col {
     flex-direction: column;
@@ -321,14 +420,17 @@
   .items-end {
     align-items: flex-end;
   }
-  .items-start {
-    align-items: flex-start;
-  }
   .justify-between {
     justify-content: space-between;
   }
   .justify-center {
     justify-content: center;
+  }
+  .gap-0 {
+    gap: calc(var(--spacing) * 0);
+  }
+  .gap-0\.5 {
+    gap: calc(var(--spacing) * 0.5);
   }
   .gap-1 {
     gap: calc(var(--spacing) * 1);
@@ -344,6 +446,9 @@
   }
   .gap-6 {
     gap: calc(var(--spacing) * 6);
+  }
+  .gap-10 {
+    gap: calc(var(--spacing) * 10);
   }
   .self-start {
     align-self: flex-start;
@@ -365,19 +470,25 @@
   .rounded-lg {
     border-radius: var(--radius-lg);
   }
+  .rounded-md {
+    border-radius: var(--radius-md);
+  }
   .border {
     border-style: var(--tw-border-style);
     border-width: 1px;
   }
-  .border-2 {
-    border-style: var(--tw-border-style);
-    border-width: 2px;
+  .border-b {
+    border-bottom-style: var(--tw-border-style);
+    border-bottom-width: 1px;
   }
-  .border-blue-700 {
-    border-color: var(--color-blue-700);
+  .border-bad-line {
+    border-color: var(--color-bad-line);
   }
   .border-current {
     border-color: currentcolor;
+  }
+  .border-edge {
+    border-color: var(--color-edge);
   }
   .border-gray-200 {
     border-color: var(--color-gray-200);
@@ -388,56 +499,92 @@
   .border-gray-400 {
     border-color: var(--color-gray-400);
   }
-  .border-green-400 {
-    border-color: var(--color-green-400);
+  .border-info-line {
+    border-color: var(--color-info-line);
   }
-  .border-orange-400 {
-    border-color: var(--color-orange-400);
+  .border-line {
+    border-color: var(--color-line);
   }
-  .border-red-300 {
-    border-color: var(--color-red-300);
+  .border-ok-line {
+    border-color: var(--color-ok-line);
   }
-  .border-red-400 {
-    border-color: var(--color-red-400);
+  .border-red-800 {
+    border-color: var(--color-red-800);
+  }
+  .border-warn-line {
+    border-color: var(--color-warn-line);
+  }
+  .bg-amber-400 {
+    background-color: var(--color-amber-400);
+  }
+  .bg-amber-500 {
+    background-color: var(--color-amber-500);
+  }
+  .bg-bad-bg {
+    background-color: var(--color-bad-bg);
   }
   .bg-blue-700 {
     background-color: var(--color-blue-700);
   }
+  .bg-emerald-500 {
+    background-color: var(--color-emerald-500);
+  }
+  .bg-emerald-600 {
+    background-color: var(--color-emerald-600);
+  }
   .bg-gray-200 {
     background-color: var(--color-gray-200);
   }
-  .bg-gray-700 {
-    background-color: var(--color-gray-700);
+  .bg-info-bg {
+    background-color: var(--color-info-bg);
   }
-  .bg-gray-900 {
-    background-color: var(--color-gray-900);
-  }
-  .bg-green-50 {
-    background-color: var(--color-green-50);
-  }
-  .bg-green-600 {
-    background-color: var(--color-green-600);
-  }
-  .bg-orange-50 {
-    background-color: var(--color-orange-50);
+  .bg-ok-bg {
+    background-color: var(--color-ok-bg);
   }
   .bg-orange-100 {
     background-color: var(--color-orange-100);
   }
-  .bg-red-50 {
-    background-color: var(--color-red-50);
+  .bg-page {
+    background-color: var(--color-page);
+  }
+  .bg-panel {
+    background-color: var(--color-panel);
+  }
+  .bg-panel\/60 {
+    background-color: color-mix(in srgb, oklch(21% 0.006 285.885) 60%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      background-color: color-mix(in oklab, var(--color-panel) 60%, transparent);
+    }
+  }
+  .bg-raised {
+    background-color: var(--color-raised);
+  }
+  .bg-raised\/60 {
+    background-color: color-mix(in srgb, oklch(27.4% 0.006 286.033) 60%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      background-color: color-mix(in oklab, var(--color-raised) 60%, transparent);
+    }
+  }
+  .bg-red-500 {
+    background-color: var(--color-red-500);
   }
   .bg-red-700 {
     background-color: var(--color-red-700);
   }
+  .bg-warn-bg {
+    background-color: var(--color-warn-bg);
+  }
   .bg-white {
     background-color: var(--color-white);
   }
-  .bg-yellow-300 {
-    background-color: var(--color-yellow-300);
+  .bg-zinc-200 {
+    background-color: var(--color-zinc-200);
   }
-  .p-3 {
-    padding: calc(var(--spacing) * 3);
+  .p-0 {
+    padding: calc(var(--spacing) * 0);
+  }
+  .p-0\.5 {
+    padding: calc(var(--spacing) * 0.5);
   }
   .p-4 {
     padding: calc(var(--spacing) * 4);
@@ -451,17 +598,32 @@
   .px-4 {
     padding-inline: calc(var(--spacing) * 4);
   }
+  .px-6 {
+    padding-inline: calc(var(--spacing) * 6);
+  }
+  .py-0 {
+    padding-block: calc(var(--spacing) * 0);
+  }
   .py-0\.5 {
     padding-block: calc(var(--spacing) * 0.5);
   }
   .py-1 {
     padding-block: calc(var(--spacing) * 1);
   }
+  .py-1\.5 {
+    padding-block: calc(var(--spacing) * 1.5);
+  }
   .py-2 {
     padding-block: calc(var(--spacing) * 2);
   }
   .py-3 {
     padding-block: calc(var(--spacing) * 3);
+  }
+  .py-4 {
+    padding-block: calc(var(--spacing) * 4);
+  }
+  .py-8 {
+    padding-block: calc(var(--spacing) * 8);
   }
   .pr-1 {
     padding-right: calc(var(--spacing) * 1);
@@ -472,10 +634,6 @@
   .text-2xl {
     font-size: var(--text-2xl);
     line-height: var(--tw-leading, var(--text-2xl--line-height));
-  }
-  .text-base {
-    font-size: var(--text-base);
-    line-height: var(--tw-leading, var(--text-base--line-height));
   }
   .text-lg {
     font-size: var(--text-lg);
@@ -505,8 +663,18 @@
     --tw-font-weight: var(--font-weight-semibold);
     font-weight: var(--font-weight-semibold);
   }
+  .tracking-wider {
+    --tw-tracking: var(--tracking-wider);
+    letter-spacing: var(--tracking-wider);
+  }
+  .text-bad-fg {
+    color: var(--color-bad-fg);
+  }
   .text-blue-700 {
     color: var(--color-blue-700);
+  }
+  .text-fg {
+    color: var(--color-fg);
   }
   .text-gray-500 {
     color: var(--color-gray-500);
@@ -514,8 +682,14 @@
   .text-gray-600 {
     color: var(--color-gray-600);
   }
-  .text-green-900 {
-    color: var(--color-green-900);
+  .text-info-fg {
+    color: var(--color-info-fg);
+  }
+  .text-muted {
+    color: var(--color-muted);
+  }
+  .text-ok-fg {
+    color: var(--color-ok-fg);
   }
   .text-orange-800 {
     color: var(--color-orange-800);
@@ -523,17 +697,23 @@
   .text-orange-900 {
     color: var(--color-orange-900);
   }
-  .text-red-700 {
-    color: var(--color-red-700);
-  }
   .text-red-800 {
     color: var(--color-red-800);
   }
-  .text-red-900 {
-    color: var(--color-red-900);
+  .text-subtle {
+    color: var(--color-subtle);
+  }
+  .text-warn-fg {
+    color: var(--color-warn-fg);
   }
   .text-white {
     color: var(--color-white);
+  }
+  .text-zinc-900 {
+    color: var(--color-zinc-900);
+  }
+  .italic {
+    font-style: italic;
   }
   .underline {
     text-decoration-line: underline;
@@ -543,6 +723,9 @@
   }
   .opacity-60 {
     opacity: 60%;
+  }
+  .opacity-80 {
+    opacity: 80%;
   }
   .shadow {
     --tw-shadow: 0 1px 3px 0 var(--tw-shadow-color, rgb(0 0 0 / 0.1)), 0 1px 2px -1px var(--tw-shadow-color, rgb(0 0 0 / 0.1));
@@ -556,14 +739,63 @@
     --tw-shadow: 0 1px 3px 0 var(--tw-shadow-color, rgb(0 0 0 / 0.1)), 0 1px 2px -1px var(--tw-shadow-color, rgb(0 0 0 / 0.1));
     box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
   }
+  .ring-1 {
+    --tw-ring-shadow: var(--tw-ring-inset,) 0 0 0 calc(1px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor);
+    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  }
+  .ring-black {
+    --tw-ring-color: var(--color-black);
+  }
+  .ring-black\/20 {
+    --tw-ring-color: color-mix(in srgb, #000 20%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      --tw-ring-color: color-mix(in oklab, var(--color-black) 20%, transparent);
+    }
+  }
+  .outline {
+    outline-style: var(--tw-outline-style);
+    outline-width: 1px;
+  }
   .blur {
     --tw-blur: blur(8px);
     filter: var(--tw-blur,) var(--tw-brightness,) var(--tw-contrast,) var(--tw-grayscale,) var(--tw-hue-rotate,) var(--tw-invert,) var(--tw-saturate,) var(--tw-sepia,) var(--tw-drop-shadow,);
+  }
+  .filter {
+    filter: var(--tw-blur,) var(--tw-brightness,) var(--tw-contrast,) var(--tw-grayscale,) var(--tw-hue-rotate,) var(--tw-invert,) var(--tw-saturate,) var(--tw-sepia,) var(--tw-drop-shadow,);
+  }
+  .placeholder\:text-subtle {
+    &::placeholder {
+      color: var(--color-subtle);
+    }
   }
   .hover\:bg-blue-50 {
     &:hover {
       @media (hover: hover) {
         background-color: var(--color-blue-50);
+      }
+    }
+  }
+  .hover\:bg-current\/10 {
+    &:hover {
+      @media (hover: hover) {
+        background-color: currentcolor;
+        @supports (color: color-mix(in lab, red, red)) {
+          background-color: color-mix(in oklab, currentcolor 10%, transparent);
+        }
+      }
+    }
+  }
+  .hover\:bg-edge {
+    &:hover {
+      @media (hover: hover) {
+        background-color: var(--color-edge);
+      }
+    }
+  }
+  .hover\:bg-emerald-500 {
+    &:hover {
+      @media (hover: hover) {
+        background-color: var(--color-emerald-500);
       }
     }
   }
@@ -574,11 +806,65 @@
       }
     }
   }
+  .hover\:bg-raised {
+    &:hover {
+      @media (hover: hover) {
+        background-color: var(--color-raised);
+      }
+    }
+  }
+  .hover\:text-fg {
+    &:hover {
+      @media (hover: hover) {
+        color: var(--color-fg);
+      }
+    }
+  }
   .hover\:underline {
     &:hover {
       @media (hover: hover) {
         text-decoration-line: underline;
       }
+    }
+  }
+  .hover\:brightness-125 {
+    &:hover {
+      @media (hover: hover) {
+        --tw-brightness: brightness(125%);
+        filter: var(--tw-blur,) var(--tw-brightness,) var(--tw-contrast,) var(--tw-grayscale,) var(--tw-hue-rotate,) var(--tw-invert,) var(--tw-saturate,) var(--tw-sepia,) var(--tw-drop-shadow,);
+      }
+    }
+  }
+  .focus\:border-emerald-500 {
+    &:focus {
+      border-color: var(--color-emerald-500);
+    }
+  }
+  .focus\:ring-1 {
+    &:focus {
+      --tw-ring-shadow: var(--tw-ring-inset,) 0 0 0 calc(1px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor);
+      box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+    }
+  }
+  .focus\:ring-emerald-500 {
+    &:focus {
+      --tw-ring-color: var(--color-emerald-500);
+    }
+  }
+  .focus\:outline-none {
+    &:focus {
+      --tw-outline-style: none;
+      outline-style: none;
+    }
+  }
+  .disabled\:cursor-default {
+    &:disabled {
+      cursor: default;
+    }
+  }
+  .disabled\:opacity-30 {
+    &:disabled {
+      opacity: 30%;
     }
   }
   .disabled\:opacity-50 {
@@ -591,6 +877,49 @@
       opacity: 60%;
     }
   }
+  .aria-pressed\:bg-raised {
+    &[aria-pressed="true"] {
+      background-color: var(--color-raised);
+    }
+  }
+  .aria-pressed\:text-fg {
+    &[aria-pressed="true"] {
+      color: var(--color-fg);
+    }
+  }
+}
+.light {
+  --color-page: var(--color-zinc-50);
+  --color-panel: var(--color-white);
+  --color-raised: var(--color-zinc-100);
+  --color-line: var(--color-zinc-200);
+  --color-edge: var(--color-zinc-300);
+  --color-fg: var(--color-zinc-900);
+  --color-muted: var(--color-zinc-500);
+  --color-subtle: var(--color-zinc-400);
+  --color-ok-bg: var(--color-emerald-100);
+  --color-ok-line: var(--color-emerald-300);
+  --color-ok-fg: var(--color-emerald-800);
+  --color-bad-bg: var(--color-red-100);
+  --color-bad-line: var(--color-red-300);
+  --color-bad-fg: var(--color-red-800);
+  --color-warn-bg: var(--color-amber-100);
+  --color-warn-line: var(--color-amber-300);
+  --color-warn-fg: var(--color-amber-900);
+  --color-info-bg: var(--color-sky-100);
+  --color-info-line: var(--color-sky-300);
+  --color-info-fg: var(--color-sky-800);
+}
+:root {
+  color-scheme: dark;
+}
+:root.light {
+  color-scheme: light;
+}
+body {
+  min-height: 100vh;
+  background-color: var(--color-page);
+  color: var(--color-fg);
 }
 @property --tw-border-style {
   syntax: "*";
@@ -598,6 +927,10 @@
   initial-value: solid;
 }
 @property --tw-font-weight {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-tracking {
   syntax: "*";
   inherits: false;
 }
@@ -666,6 +999,11 @@
   inherits: false;
   initial-value: 0 0 #0000;
 }
+@property --tw-outline-style {
+  syntax: "*";
+  inherits: false;
+  initial-value: solid;
+}
 @property --tw-blur {
   syntax: "*";
   inherits: false;
@@ -719,11 +1057,17 @@
   syntax: "*";
   inherits: false;
 }
+@keyframes pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
 @layer properties {
   @supports ((-webkit-hyphens: none) and (not (margin-trim: inline))) or ((-moz-orient: inline) and (not (color:rgb(from red r g b)))) {
     *, ::before, ::after, ::backdrop {
       --tw-border-style: solid;
       --tw-font-weight: initial;
+      --tw-tracking: initial;
       --tw-shadow: 0 0 #0000;
       --tw-shadow-color: initial;
       --tw-shadow-alpha: 100%;
@@ -738,6 +1082,7 @@
       --tw-ring-offset-width: 0px;
       --tw-ring-offset-color: #fff;
       --tw-ring-offset-shadow: 0 0 #0000;
+      --tw-outline-style: solid;
       --tw-blur: initial;
       --tw-brightness: initial;
       --tw-contrast: initial;

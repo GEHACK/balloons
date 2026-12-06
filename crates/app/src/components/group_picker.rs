@@ -1,3 +1,4 @@
+use super::ui;
 use bode_core::domjudge::Group;
 use dioxus::prelude::*;
 
@@ -59,7 +60,7 @@ pub fn GroupPicker(
             }
             div { class: "relative",
                 input {
-                    class: "w-full rounded border border-gray-400 px-3 py-2",
+                    class: "w-full {ui::INPUT}",
                     aria_label: "{label}",
                     placeholder: "Type a group name or id",
                     value: "{text}",
@@ -82,12 +83,12 @@ pub fn GroupPicker(
                 }
                 if open() && !matches.is_empty() {
                     ul {
-                        class: "absolute z-10 mt-1 max-h-64 w-full overflow-auto rounded border border-gray-300 bg-white shadow",
+                        class: "absolute z-10 mt-1 max-h-64 w-full overflow-auto rounded-md border border-edge bg-panel shadow-lg",
                         role: "listbox",
                         for group in matches {
                             li {
                                 key: "{group.id}",
-                                class: "flex cursor-pointer items-baseline gap-2 px-3 py-2 hover:bg-blue-50",
+                                class: "flex cursor-pointer items-baseline gap-2 px-3 py-2 hover:bg-raised",
                                 role: "option",
                                 // Before the blur that closes the list.
                                 onmousedown: {
@@ -98,9 +99,9 @@ pub fn GroupPicker(
                                     }
                                 },
                                 span { "{group.name}" }
-                                span { class: "text-sm text-gray-500", "{group.id}" }
+                                span { class: "text-sm text-subtle", "{group.id}" }
                                 if group.hidden {
-                                    span { class: "ml-auto text-xs text-gray-500", "hidden in DOMjudge" }
+                                    span { class: "ml-auto text-xs text-subtle", "hidden in DOMjudge" }
                                 }
                             }
                         }
@@ -119,15 +120,15 @@ fn Chip(id: String, group: Option<Group>, on_remove: EventHandler) -> Element {
     };
     rsx! {
         span {
-            class: "flex items-center gap-1 rounded-full bg-gray-200 py-1 pr-1 pl-3 text-sm",
-            class: if unknown { "bg-orange-100 text-orange-900" },
+            class: "flex items-center gap-1 rounded-full py-1 pr-1 pl-3 text-sm",
+            class: if unknown { "bg-warn-bg text-warn-fg" } else { "bg-raised" },
             title: if unknown { "Not a group of this contest" } else { "{id}" },
             "{name}"
             if unknown {
                 span { class: "text-xs", "(unknown)" }
             }
             button {
-                class: "rounded-full px-2 hover:bg-gray-300",
+                class: "rounded-full px-2 hover:bg-edge",
                 r#type: "button",
                 aria_label: "Remove {name}",
                 onclick: move |_| on_remove.call(()),

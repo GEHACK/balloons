@@ -1,7 +1,6 @@
 //! Keeps the page's snapshot in sync with the server's.
 
 use crate::api;
-use crate::components::{Toasts, use_toasts};
 use bode_core::snapshot::Snapshot;
 use dioxus::prelude::*;
 use gloo_timers::future::sleep;
@@ -9,34 +8,40 @@ use std::time::Duration;
 
 const RECONNECT_DELAY: Duration = Duration::from_secs(2);
 
-/// The latest snapshot: rendered on the server first, then live. `None` only
-/// when neither has arrived yet.
-pub fn use_live_snapshot() -> Result<Memo<Option<Snapshot>>, RenderError> {
+#[derive(Clone, Copy)]
+pub struct Live {
+    /// Rendered on the server first, then live. `None` only when neither has
+    /// arrived yet.
+    pub snapshot: Memo<Option<Snapshot>>,
+    /// `false` while the stream from the server is down: the snapshot may be
+    /// out of date.
+    pub connected: Signal<bool>,
+}
+
+pub fn use_live_snapshot() -> Result<Live, RenderError> {
     let live = use_signal(|| None);
-    let toasts = use_toasts();
-    use_future(move || follow(live, toasts));
+    let connected = use_signal(|| true);
+    use_future(move || follow(live, connected));
     let initial = use_server_future(api::snapshot)?;
-    Ok(use_memo(move || {
-        live().or_else(|| initial().and_then(Result::ok))
-    }))
+    let snapshot = use_memo(move || live().or_else(|| initial().and_then(Result::ok)));
+    Ok(Live {
+        snapshot,
+        connected,
+    })
 }
 
 /// Never returns: reconnects whenever the stream drops.
-async fn follow(mut live: Signal<Option<Snapshot>>, toasts: Toasts) {
-    let mut lost_toast = None;
+async fn follow(mut live: Signal<Option<Snapshot>>, mut connected: Signal<bool>) {
     loop {
         if let Ok(mut events) = api::snapshots().await {
             while let Some(Ok(snapshot)) = events.recv().await {
-                if let Some(id) = lost_toast.take() {
-                    toasts.dismiss(id);
-                    toasts.info("Reconnected.");
+                if !connected() {
+                    connected.set(true);
                 }
                 live.set(Some(snapshot));
             }
         }
-        if lost_toast.is_none() {
-            lost_toast = Some(toasts.error("Lost connection to Bode, reconnecting…"));
-        }
+        connected.set(false);
         sleep(RECONNECT_DELAY).await;
     }
 }

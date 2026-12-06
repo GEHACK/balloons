@@ -2,7 +2,7 @@
 //! panel below the box; a delivery waits a few seconds so a mistaken scan can
 //! be cancelled before anything is recorded.
 
-use super::{BalloonCircle, PrintJobCircle};
+use super::{BalloonCircle, PrintJobCircle, ui};
 use crate::api;
 use bode_core::balloon::Balloon;
 use bode_core::print_job::PrintJob;
@@ -200,12 +200,15 @@ pub fn ScanBox(balloons: Vec<Balloon>, print_jobs: Option<Vec<PrintJob>>) -> Ele
 
     rsx! {
         div { class: "flex flex-col gap-2",
-            form { onsubmit: submit,
+            form {
+                class: "flex items-center gap-3 px-4 py-3 {ui::PANEL}",
+                onsubmit: submit,
+                label { r#for: "scan-input", class: "shrink-0 {ui::HEADING}", "SCAN" }
                 input {
                     id: "scan-input",
-                    class: "w-full rounded border-2 border-blue-700 px-3 py-2 text-lg",
-                    placeholder: "Scan a ticket or cover sheet",
-                    aria_label: "Scanned code",
+                    class: "flex-1 text-sm {ui::INPUT}",
+                    placeholder: "Scan a balloon ticket or print cover sheet (or type its code and press Enter)",
+                    spellcheck: "false",
                     autocomplete: "off",
                     autofocus: true,
                     value: "{code}",
@@ -307,14 +310,14 @@ fn ScanPanel(outcome: Outcome, on_close: EventHandler, on_retry: EventHandler) -
             state: Delivery::Failed(_),
             ..
         }
-        | Outcome::Problem(_) => ("border-red-400 bg-red-50 text-red-900", "alert"),
-        Outcome::Delivery { .. } => ("border-green-400 bg-green-50 text-green-900", "status"),
-        Outcome::AlreadyDelivered(_) => ("border-orange-400 bg-orange-50 text-orange-900", "alert"),
+        | Outcome::Problem(_) => ("border-bad-line bg-bad-bg text-bad-fg", "alert"),
+        Outcome::Delivery { .. } => ("border-ok-line bg-ok-bg text-ok-fg", "status"),
+        Outcome::AlreadyDelivered(_) => ("border-warn-line bg-warn-bg text-warn-fg", "alert"),
     };
 
     rsx! {
         div {
-            class: "flex items-center gap-4 rounded-lg border-2 p-4 text-lg shadow {colors}",
+            class: "flex items-center gap-4 rounded-lg border px-4 py-3 {colors}",
             role,
             match outcome {
                 Outcome::Delivery { item, state } => {
@@ -361,7 +364,7 @@ fn PanelButton(
 ) -> Element {
     rsx! {
         button {
-            class: "shrink-0 rounded border border-current px-3 py-2 font-semibold disabled:opacity-60",
+            class: "shrink-0 rounded-md border border-current px-3 py-1.5 text-sm font-semibold hover:bg-current/10 disabled:opacity-60",
             disabled,
             onclick: move |_| onclick.call(()),
             {children}
@@ -386,7 +389,7 @@ fn ItemText(title: String, item: Item, detail: String) -> Element {
     rsx! {
         div { class: "min-w-0 flex-1",
             div { class: "font-semibold", "{title}: {item.name()}" }
-            div { class: "text-base", "{detail}" }
+            div { class: "text-sm opacity-80", "{detail}" }
         }
     }
 }

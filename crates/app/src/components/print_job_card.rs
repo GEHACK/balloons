@@ -1,3 +1,4 @@
+use super::ui;
 use bode_core::print_job::PrintJob;
 use dioxus::prelude::*;
 
@@ -11,26 +12,26 @@ pub fn PrintJobCard(job: PrintJob, on_set_delivered: EventHandler<bool>) -> Elem
     };
     rsx! {
         div {
-            class: "flex items-center gap-4 rounded-lg border border-gray-200 bg-white p-4 shadow-sm",
+            class: "flex items-center gap-4 px-4 py-3 {ui::PANEL}",
             class: if job.done { "opacity-60" },
             PrintJobCircle {}
             div { class: "min-w-0 flex-1",
                 div { class: "truncate font-semibold", "{job.recipient()}" }
-                div { class: "text-sm text-gray-600",
+                div { class: "text-sm text-muted",
                     "{job.code()} · {machine}received {job.received_at}"
                 }
             }
             if job.done {
                 button {
-                    class: "rounded border border-gray-400 px-3 py-2 text-sm",
+                    class: ui::BUTTON,
                     onclick: move |_| on_set_delivered.call(false),
                     "Undo"
                 }
             } else {
                 button {
-                    class: "rounded bg-green-600 px-3 py-2 font-semibold text-white",
+                    class: ui::BUTTON_OK,
                     onclick: move |_| on_set_delivered.call(true),
-                    "Delivered"
+                    "Deliver"
                 }
             }
         }
@@ -41,8 +42,8 @@ pub fn PrintJobCard(job: PrintJob, on_set_delivered: EventHandler<bool>) -> Elem
 #[component]
 pub fn PrintJobCircle() -> Element {
     rsx! {
-        div { class: "flex size-14 shrink-0 items-center justify-center rounded-full bg-gray-700 text-2xl font-bold text-white",
-            "P"
+        div { class: "flex size-10 shrink-0 items-center justify-center rounded-md bg-zinc-200 text-lg text-zinc-900 shadow ring-1 ring-black/20",
+            "🖨"
         }
     }
 }

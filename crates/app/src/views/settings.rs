@@ -1,4 +1,4 @@
-use crate::components::{GroupPicker, use_toasts};
+use crate::components::{GroupPicker, Header, ui, use_toasts};
 use crate::{Route, api};
 use bode_core::settings::{DomjudgeConnection, GroupFilters, PrinterSettings};
 use dioxus::prelude::*;
@@ -11,40 +11,60 @@ pub fn Settings() -> Element {
     let print_jobs = use_server_future(api::print_jobs_enabled)?;
 
     rsx! {
-        main { class: "mx-auto flex max-w-xl flex-col gap-4 p-4",
-            header { class: "flex items-baseline justify-between",
-                h1 { class: "text-2xl font-bold", "Settings" }
-                Link { class: "text-blue-700 hover:underline", to: Route::Balloons {}, "Back to balloons" }
+        Header {
+            Link {
+                class: "text-sm text-muted hover:text-fg",
+                to: Route::Balloons {},
+                "Back to balloons"
             }
+        }
+        main { class: "mx-auto flex max-w-xl flex-col gap-4 px-6 py-8",
+            h1 { class: "text-xl font-bold", "Settings" }
             match current() {
-                Some(Ok(current)) => rsx! { DomjudgeForm { current } },
+                Some(Ok(current)) => rsx! {
+                    DomjudgeForm { current }
+                },
                 Some(Err(e)) => {
                     let message = api::error_message(&e);
-                    rsx! { p { class: "text-red-800", "Can't load the settings: {message}" } }
+                    rsx! {
+                        p { class: "text-bad-fg", "Can't load the settings: {message}" }
+                    }
                 }
                 None => rsx! {},
             }
             match filters() {
-                Some(Ok(current)) => rsx! { GroupFiltersForm { current } },
+                Some(Ok(current)) => rsx! {
+                    GroupFiltersForm { current }
+                },
                 Some(Err(e)) => {
                     let message = api::error_message(&e);
-                    rsx! { p { class: "text-red-800", "Can't load the group filters: {message}" } }
+                    rsx! {
+                        p { class: "text-bad-fg", "Can't load the group filters: {message}" }
+                    }
                 }
                 None => rsx! {},
             }
             match printer() {
-                Some(Ok(current)) => rsx! { PrinterForm { current } },
+                Some(Ok(current)) => rsx! {
+                    PrinterForm { current }
+                },
                 Some(Err(e)) => {
                     let message = api::error_message(&e);
-                    rsx! { p { class: "text-red-800", "Can't load the printer settings: {message}" } }
+                    rsx! {
+                        p { class: "text-bad-fg", "Can't load the printer settings: {message}" }
+                    }
                 }
                 None => rsx! {},
             }
             match print_jobs() {
-                Some(Ok(enabled)) => rsx! { PrintJobsForm { enabled } },
+                Some(Ok(enabled)) => rsx! {
+                    PrintJobsForm { enabled }
+                },
                 Some(Err(e)) => {
                     let message = api::error_message(&e);
-                    rsx! { p { class: "text-red-800", "Can't load the print job settings: {message}" } }
+                    rsx! {
+                        p { class: "text-bad-fg", "Can't load the print job settings: {message}" }
+                    }
                 }
                 None => rsx! {},
             }
@@ -91,42 +111,60 @@ fn DomjudgeForm(current: Option<DomjudgeConnection>) -> Element {
     };
 
     rsx! {
-        form { class: "flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-4 shadow-sm",
-            onsubmit: save,
+        form { class: "flex flex-col gap-3 p-4 {ui::PANEL}", onsubmit: save,
             h2 { class: "text-lg font-semibold", "DOMjudge connection" }
-            Field { label: "URL", hint: "Without /api, e.g. https://judge.example.com",
-                input { class: INPUT, r#type: "url", value: "{base_url}",
+            Field {
+                label: "URL",
+                hint: "Without /api, e.g. https://judge.example.com",
+                input {
+                    class: ui::INPUT,
+                    r#type: "url",
+                    value: "{base_url}",
                     oninput: move |e| base_url.set(e.value()),
                 }
             }
             Field { label: "Username",
-                input { class: INPUT, value: "{user}", autocomplete: "username",
+                input {
+                    class: ui::INPUT,
+                    value: "{user}",
+                    autocomplete: "username",
                     oninput: move |e| user.set(e.value()),
                 }
             }
-            Field { label: "Password",
+            Field {
+                label: "Password",
                 hint: if configured { "Leave empty to keep the current password." },
-                input { class: INPUT, r#type: "password", value: "{password}",
+                input {
+                    class: ui::INPUT,
+                    r#type: "password",
+                    value: "{password}",
                     autocomplete: "new-password",
                     placeholder: if configured { "unchanged" } else { "required" },
                     oninput: move |e| password.set(e.value()),
                 }
             }
-            Field { label: "Contest id", hint: "The contest's external id, e.g. demo",
-                input { class: INPUT, value: "{contest_id}",
+            Field {
+                label: "Contest id",
+                hint: "The contest's external id, e.g. demo",
+                input {
+                    class: ui::INPUT,
+                    value: "{contest_id}",
                     oninput: move |e| contest_id.set(e.value()),
                 }
             }
-            button { class: "self-start rounded bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-50",
+            button {
+                class: ui::BUTTON_SAVE,
                 r#type: "submit",
                 disabled: saving(),
-                if saving() { "Saving…" } else { "Save" }
+                if saving() {
+                    "Saving…"
+                } else {
+                    "Save"
+                }
             }
         }
     }
 }
-
-const INPUT: &str = "rounded border border-gray-300 px-3 py-2";
 
 #[component]
 fn Field(label: String, hint: Option<String>, children: Element) -> Element {
@@ -135,7 +173,7 @@ fn Field(label: String, hint: Option<String>, children: Element) -> Element {
             span { class: "font-medium", "{label}" }
             {children}
             if let Some(hint) = hint {
-                span { class: "text-sm text-gray-600", "{hint}" }
+                span { class: "text-sm text-muted", "{hint}" }
             }
         }
     }
@@ -170,16 +208,21 @@ fn PrinterForm(current: PrinterSettings) -> Element {
     };
 
     rsx! {
-        form { class: "flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-4 shadow-sm",
-            onsubmit: save,
+        form { class: "flex flex-col gap-3 p-4 {ui::PANEL}", onsubmit: save,
             h2 { class: "text-lg font-semibold", "Printer" }
-            Field { label: "Address", hint: "An ESC/POS network printer, host or host:port (port 9100 if left out)",
-                input { class: INPUT, value: "{address}", placeholder: "printer.local:9100",
+            Field {
+                label: "Address",
+                hint: "An ESC/POS network printer, host or host:port (port 9100 if left out)",
+                input {
+                    class: ui::INPUT,
+                    value: "{address}",
+                    placeholder: "printer.local:9100",
                     oninput: move |e| address.set(e.value()),
                 }
             }
             Field { label: "Paper width",
-                select { class: INPUT,
+                select {
+                    class: ui::INPUT,
                     onchange: move |e| {
                         if let Ok(dots) = e.value().parse() {
                             width_dots.set(dots);
@@ -191,18 +234,25 @@ fn PrinterForm(current: PrinterSettings) -> Element {
                 }
             }
             label { class: "flex items-center gap-2",
-                input { r#type: "checkbox", checked: auto_print(),
+                input {
+                    r#type: "checkbox",
+                    checked: auto_print(),
                     onchange: move |e| auto_print.set(e.checked()),
                 }
                 span { class: "font-medium", "Print a ticket for every new balloon" }
             }
-            p { class: "text-sm text-gray-600",
+            p { class: "text-sm text-muted",
                 "Balloons already in the list when you turn this on are not printed; use Print on their card."
             }
-            button { class: "self-start rounded bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-50",
+            button {
+                class: ui::BUTTON_SAVE,
                 r#type: "submit",
                 disabled: saving(),
-                if saving() { "Saving…" } else { "Save" }
+                if saving() {
+                    "Saving…"
+                } else {
+                    "Save"
+                }
             }
         }
     }
@@ -226,24 +276,30 @@ fn PrintJobsForm(enabled: bool) -> Element {
     };
 
     rsx! {
-        form { class: "flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-4 shadow-sm",
-            onsubmit: save,
+        form { class: "flex flex-col gap-3 p-4 {ui::PANEL}", onsubmit: save,
             h2 { class: "text-lg font-semibold", "Print jobs" }
             label { class: "flex items-center gap-2",
-                input { r#type: "checkbox", checked: enabled(),
+                input {
+                    r#type: "checkbox",
+                    checked: enabled(),
                     onchange: move |e| enabled.set(e.checked()),
                 }
                 span { class: "font-medium", "Register team print jobs" }
             }
-            p { class: "text-sm text-gray-600",
+            p { class: "text-sm text-muted",
                 "Print jobs come in through cuproxy's webhook, POST /api/print-jobs. When this is off, "
                 "their cover sheets get no barcode, and the print job list is hidden. Jobs registered "
                 "earlier come back when you turn it on again."
             }
-            button { class: "self-start rounded bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-50",
+            button {
+                class: ui::BUTTON_SAVE,
                 r#type: "submit",
                 disabled: saving(),
-                if saving() { "Saving…" } else { "Save" }
+                if saving() {
+                    "Saving…"
+                } else {
+                    "Save"
+                }
             }
         }
     }
@@ -295,22 +351,38 @@ fn GroupFiltersForm(current: GroupFilters) -> Element {
     };
 
     rsx! {
-        form { class: "flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-4 shadow-sm",
-            onsubmit: save,
+        form { class: "flex flex-col gap-3 p-4 {ui::PANEL}", onsubmit: save,
             h2 { class: "text-lg font-semibold", "Group filters" }
             if let Some(problem) = problem {
-                p { class: "text-sm text-orange-800", "{problem} You can still type group ids." }
+                p { class: "text-sm text-warn-fg", "{problem} You can still type group ids." }
             }
-            PickerField { label: "Hidden groups", hint: "Their balloons aren't shown or printed, e.g. jury and system. Showing a group again doesn't print its existing balloons.",
-                GroupPicker { label: "Hidden groups", selected: hidden, groups: list.clone() }
+            PickerField {
+                label: "Hidden groups",
+                hint: "Their balloons aren't shown or printed, e.g. jury and system. Showing a group again doesn't print its existing balloons.",
+                GroupPicker {
+                    label: "Hidden groups",
+                    selected: hidden,
+                    groups: list.clone(),
+                }
             }
-            PickerField { label: "No first solve", hint: "Their solves never count as first solve, e.g. observers. First solve isn't shown yet.",
-                GroupPicker { label: "No first solve", selected: no_first_solve, groups: list }
+            PickerField {
+                label: "No first solve",
+                hint: "Their solves never count as first solve, e.g. observers. First solve isn't shown yet.",
+                GroupPicker {
+                    label: "No first solve",
+                    selected: no_first_solve,
+                    groups: list,
+                }
             }
-            button { class: "self-start rounded bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-50",
+            button {
+                class: ui::BUTTON_SAVE,
                 r#type: "submit",
                 disabled: saving(),
-                if saving() { "Saving…" } else { "Save" }
+                if saving() {
+                    "Saving…"
+                } else {
+                    "Save"
+                }
             }
         }
     }
@@ -324,7 +396,7 @@ fn PickerField(label: String, hint: String, children: Element) -> Element {
         div { class: "flex flex-col gap-1",
             span { class: "font-medium", "{label}" }
             {children}
-            span { class: "text-sm text-gray-600", "{hint}" }
+            span { class: "text-sm text-muted", "{hint}" }
         }
     }
 }

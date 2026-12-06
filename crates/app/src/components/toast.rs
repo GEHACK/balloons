@@ -112,8 +112,8 @@ pub fn ToastHost(children: Element) -> Element {
 #[component]
 fn ToastView(toast: Toast, toasts: Toasts) -> Element {
     let colors = match toast.kind {
-        Kind::Error => "bg-red-700 text-white",
-        Kind::Info | Kind::Cancelable => "bg-gray-900 text-white",
+        Kind::Error => "border-red-800 bg-red-700 text-white",
+        Kind::Info | Kind::Cancelable => "border-edge bg-raised text-fg",
     };
     let (label, aria) = match toast.kind {
         Kind::Cancelable => ("Cancel", "Cancel"),
@@ -122,7 +122,8 @@ fn ToastView(toast: Toast, toasts: Toasts) -> Element {
     let id = toast.id;
 
     rsx! {
-        div { class: "pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-lg px-4 py-3 shadow-lg {colors}",
+        div {
+            class: "pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-lg border px-4 py-3 text-sm shadow-lg {colors}",
             role: if toast.kind == Kind::Error { "alert" } else { "status" },
             span { class: "flex-1", "{toast.message}" }
             button {
