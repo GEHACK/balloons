@@ -85,7 +85,7 @@ Bode flags the first solve of each problem: the earliest correct submission of a
 
 A team can submit first but be judged later, so the first balloon to show up isn't always the first solve ([DOMjudge#2810](https://github.com/DOMjudge/domjudge/issues/2810), which DOMjudge removed its first-to-solve for rather than fix). Bode therefore waits. While a counting submission for a problem is still without a final verdict and earlier than every counting correct one, all undelivered balloons of that problem from counting teams are held: they stay out of the list, so they can't be printed or scanned. When nothing earlier is pending, the first solve is certain: it's stored in SQLite, flagged, and the held balloons appear together. A balloon released after the five-minute window still prints automatically, because it is a new solve that was only held. Bode remembers which balloons it held until it restarts.
 
-A stored first solve never moves, not even after a rejudge. It's forgotten with "new contest", when the group filters change and when the connection is saved. A judging that fails without a verdict keeps its problem held until it's judged.
+A stored first solve never moves, not even after a rejudge. It's forgotten with "new contest", when the group filters change and when the server or contest id changes. A judging that fails without a verdict keeps its problem held until it's judged.
 
 Each refresh, for a problem without a stored first solve, Bode reads `/submissions` and `/judgements`. The contest's account therefore needs the API reader (or jury) role, not only balloon access: with less, the refresh fails like any DOMjudge error. The correct verdict is assumed to be `AC`.
 
