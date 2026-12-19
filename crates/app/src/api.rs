@@ -145,6 +145,12 @@ pub async fn set_map_settings(enabled: bool, url: MapUrl) -> Result<(), ServerFn
     store.set_map_enabled(enabled).await.map_err(server_error)
 }
 
+/// Empties the ticket and print job records, for a new contest.
+#[post("/api/settings/new-contest", tracker: Extension<Arc<Tracker>>)]
+pub async fn start_new_contest() -> Result<(), ServerFnError> {
+    tracker.start_new_contest().await.map_err(server_error)
+}
+
 /// Queues the balloon's ticket: a first print or a reprint.
 #[post("/api/balloons/print", printing: Extension<Arc<Printing>>)]
 pub async fn print_ticket(balloon_id: u32) -> Result<(), ServerFnError> {

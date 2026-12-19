@@ -184,12 +184,19 @@ impl Printing {
                     continue;
                 }
             };
-            let now = unix_now();
-            snapshot
-                .balloons
-                .iter()
-                .filter(|b| new.contains(&b.id) && b.submitted_within(now, AUTO_PRINT_WINDOW))
-                .for_each(|b| self.print(b.id));
+            to_print(&snapshot.balloons, &new, unix_now())
+                .into_iter()
+                .for_each(|id| self.print(id));
         }
     }
+}
+
+/// The balloons to print automatically: the `new` ones (not seen before) that
+/// were submitted within [`AUTO_PRINT_WINDOW`] of `now`.
+pub fn to_print(balloons: &[Balloon], new: &[u32], now: f64) -> Vec<u32> {
+    balloons
+        .iter()
+        .filter(|b| new.contains(&b.id) && b.submitted_within(now, AUTO_PRINT_WINDOW))
+        .map(|b| b.id)
+        .collect()
 }

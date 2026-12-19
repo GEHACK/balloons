@@ -118,12 +118,6 @@ impl Client {
         self.get("groups").await
     }
 
-    pub async fn fetch_problems(
-        &self,
-    ) -> Result<Vec<bode_core::domjudge::ContestProblem>, reqwest::Error> {
-        self.get("problems").await
-    }
-
     pub async fn fetch_contest_state(
         &self,
     ) -> Result<bode_core::domjudge::ContestState, reqwest::Error> {
@@ -145,9 +139,10 @@ impl Client {
         Ok(())
     }
 
-    /// A response that never ends: one line per event.
+    /// A response that never ends: one line per event. Only the events that
+    /// change balloons; the feed's per-test-case `runs` are most of its traffic.
     pub async fn open_event_feed(&self) -> Result<reqwest::Response, reqwest::Error> {
-        self.request(Method::GET, "event-feed")
+        self.request(Method::GET, "event-feed?types=judgements,state")
             .send()
             .await?
             .error_for_status()
