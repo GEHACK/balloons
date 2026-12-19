@@ -18,6 +18,10 @@ use tokio_stream::wrappers::WatchStream;
 /// (event feed, deliveries, print jobs) are the fast path.
 const REFRESH_INTERVAL: Duration = Duration::from_secs(5);
 
+/// The pause after every refresh, so a burst of events costs one refresh per
+/// pause instead of back-to-back ones.
+const REFRESH_PAUSE: Duration = Duration::from_millis(500);
+
 /// Refreshes on a timer and on request, and publishes the result to every
 /// subscriber.
 pub struct Tracker {
@@ -36,10 +40,6 @@ impl Tracker {
             refresh_requested: Notify::new(),
             printing: Mutex::default(),
         }
-    }
-
-    pub fn subscribe(&self) -> watch::Receiver<Snapshot> {
-        self.sender.subscribe()
     }
 
     /// The latest published snapshot.
@@ -77,7 +77,17 @@ impl Tracker {
                 }
             };
             self.sender.send_if_modified(|current| current.merge(new));
+            tokio::time::sleep(REFRESH_PAUSE).await;
         }
+    }
+
+    /// Forgets every ticket and print job, for a new contest on a DOMjudge
+    /// that reuses balloon ids. Balloons then count as new again.
+    pub async fn start_new_contest(&self) -> anyhow::Result<()> {
+        self.store.clear_contest().await?;
+        self.publish_print_jobs().await;
+        self.trigger_refresh();
+        Ok(())
     }
 
     /// Marks the balloon delivered (or undoes that) in DOMjudge, then triggers

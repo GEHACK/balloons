@@ -172,3 +172,24 @@ async fn map_switch_starts_on_and_round_trips() {
     store.set_map_enabled(false).await.unwrap();
     assert!(!store.map_enabled().await.unwrap());
 }
+
+#[tokio::test]
+async fn clear_contest_forgets_tickets_and_print_jobs_but_not_job_ids() {
+    let (store, _dir) = fresh_store().await;
+    store.mark_seen(&[1, 2]).await.unwrap();
+    let old = store
+        .add_print_job(Some("Team"), None, "2026-01-01 10:00:00")
+        .await
+        .unwrap();
+
+    store.clear_contest().await.unwrap();
+
+    assert!(store.tickets().await.unwrap().is_empty());
+    assert!(store.print_jobs().await.unwrap().is_empty());
+    assert_eq!(store.mark_seen(&[1]).await.unwrap(), [1]);
+    let new = store
+        .add_print_job(None, None, "2026-01-02 10:00:00")
+        .await
+        .unwrap();
+    assert!(new > old);
+}

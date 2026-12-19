@@ -70,6 +70,7 @@ pub fn Settings() -> Element {
                 }
                 None => rsx! {},
             }
+            NewContest {}
             match print_jobs() {
                 Some(Ok(enabled)) => rsx! {
                     PrintJobsForm { enabled }
@@ -313,6 +314,51 @@ fn PrintJobsForm(enabled: bool) -> Element {
                     "Saving…"
                 } else {
                     "Save"
+                }
+            }
+        }
+    }
+}
+
+/// Forgets tickets and print jobs. Asks twice, because it can't be undone.
+#[component]
+fn NewContest() -> Element {
+    let toasts = use_toasts();
+    let mut confirming = use_signal(|| false);
+    let mut working = use_signal(|| false);
+
+    let reset = move |_| async move {
+        if !confirming() {
+            confirming.set(true);
+            return;
+        }
+        working.set(true);
+        match api::start_new_contest().await {
+            Ok(()) => toasts.info("Ready for a new contest."),
+            Err(e) => toasts.error(api::error_message(&e)),
+        };
+        confirming.set(false);
+        working.set(false);
+    };
+
+    rsx! {
+        div { class: "flex flex-col gap-3 p-4 {ui::PANEL}",
+            h2 { class: "text-lg font-semibold", "New contest" }
+            p { class: "text-sm text-muted",
+                "Bode remembers which balloons it has seen and printed, and every print job. A DOMjudge that is "
+                "reset or replaced reuses balloon ids, so start a new contest first: otherwise its balloons "
+                "count as seen and don't print automatically. This empties both lists; balloons submitted in "
+                "the last five minutes print again if automatic printing is on."
+            }
+            button {
+                class: ui::BUTTON,
+                r#type: "button",
+                disabled: working(),
+                onclick: reset,
+                if confirming() {
+                    "Click again to forget everything"
+                } else {
+                    "Start a new contest"
                 }
             }
         }

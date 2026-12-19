@@ -5,9 +5,10 @@ use bode_backend::{
     store::Store,
     tracker::{Tracker, refresh},
 };
-use bode_core::snapshot::DomjudgeStatus;
+use bode_core::{settings::GroupFilters, snapshot::DomjudgeStatus};
 use common::fresh_store;
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashSet, sync::Arc, time::Duration};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::timeout;
 use tokio_stream::StreamExt;
 
@@ -50,31 +51,7 @@ async fn fresh_tracker_is_unconfigured() {
     let (store, _dir) = fresh_store().await;
     let tracker = Tracker::new(store);
 
-    assert_eq!(
-        tracker.subscribe().borrow().status,
-        DomjudgeStatus::Unconfigured
-    );
-}
-
-#[tokio::test]
-async fn running_tracker_publishes_error_for_unreachable_domjudge() {
-    let (store, _dir) = fresh_store().await;
-    configure_unreachable(&store).await;
-    let tracker = Arc::new(Tracker::new(store));
-    let mut rx = tracker.subscribe();
-
-    let runner = Arc::clone(&tracker);
-    tokio::spawn(async move { runner.run().await });
-
-    timeout(Duration::from_secs(10), rx.changed())
-        .await
-        .expect("no snapshot within 10 seconds")
-        .unwrap();
-    let status = rx.borrow_and_update().status.clone();
-    assert!(
-        matches!(status, DomjudgeStatus::Error(_)),
-        "expected an error, got {status:?}"
-    );
+    assert_eq!(tracker.snapshot().status, DomjudgeStatus::Unconfigured);
 }
 
 #[tokio::test]
@@ -144,4 +121,66 @@ async fn updates_follow_the_running_tracker() {
     timeout(Duration::from_secs(10), error)
         .await
         .expect("no error snapshot within 10 seconds");
+}
+
+/// A fake DOMjudge answering `/balloons`, `/teams` and `/state`: balloon 1 of
+/// team `t1`, balloon 2 of team `t2`, which is in group `jury`.
+async fn fake_domjudge() -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut request = [0; 4096];
+            let n = socket.read(&mut request).await.unwrap_or(0);
+            let head = String::from_utf8_lossy(&request[..n]);
+            let path = head.split_whitespace().nth(1).unwrap_or("");
+            let balloon = |id: u32, team: &str| {
+                format!(
+                    r##"{{"balloonid":{id},"time":"1000.5","contestproblem":{{"id":"p","label":"A","rgb":"#ff0000"}},"team":"{team}: Team","teamid":"{team}","location":null,"done":false}}"##
+                )
+            };
+            let body = match path.rsplit('/').next().unwrap_or("") {
+                "balloons" => format!("[{},{}]", balloon(1, "t1"), balloon(2, "t2")),
+                "teams" => r#"[{"id":"t1","group_ids":["part"]},{"id":"t2","group_ids":["jury"]}]"#
+                    .to_string(),
+                "state" => r#"{"frozen":null,"thawed":null}"#.to_string(),
+                _ => "{}".to_string(),
+            };
+            let response = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = socket.write_all(response.as_bytes()).await;
+        }
+    });
+    url
+}
+
+#[tokio::test]
+async fn refresh_hides_filtered_balloons_and_records_them_as_seen() {
+    let (store, _dir) = fresh_store().await;
+    store
+        .set_domjudge_config(&Config {
+            base_url: fake_domjudge().await,
+            user: "balloon".to_string(),
+            password: "secret".to_string(),
+            contest_id: "demo".to_string(),
+        })
+        .await
+        .unwrap();
+    store
+        .set_group_filters(&GroupFilters {
+            hidden: HashSet::from(["jury".to_string()]),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    let snapshot = refresh(&store).await;
+
+    assert_eq!(snapshot.status, DomjudgeStatus::Ok);
+    let ids: Vec<u32> = snapshot.balloons.iter().map(|b| b.id).collect();
+    assert_eq!(ids, [1]);
+    // The hidden balloon counts as seen, the shown one is left for printing.
+    assert_eq!(store.mark_seen(&[1, 2]).await.unwrap(), [1]);
 }

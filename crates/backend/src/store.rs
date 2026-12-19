@@ -137,6 +137,19 @@ impl Store {
             .collect())
     }
 
+    /// Deletes every ticket and print job. Print job ids keep counting up, so
+    /// an old cover sheet can't deliver a new job.
+    pub async fn clear_contest(&self) -> Result<(), sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query!("DELETE FROM tickets")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query!("DELETE FROM print_jobs")
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await
+    }
+
     /// Gives these balloons a row, and returns the ones that had none.
     pub async fn mark_seen(&self, balloon_ids: &[u32]) -> Result<Vec<u32>, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
