@@ -184,15 +184,34 @@ async fn a_first_solve_never_moves_and_is_forgotten_with_the_contest_or_filters(
     store.clear_contest().await.unwrap();
     assert!(store.first_solves().await.unwrap().is_empty());
 
+    // Saving unchanged settings keeps them.
+    store.set_domjudge_config(&sample_config()).await.unwrap();
     store.record_first_solve("p", "t1").await.unwrap();
     store
         .set_group_filters(&GroupFilters::default())
         .await
         .unwrap();
+    assert_eq!(store.first_solves().await.unwrap(), expected);
+    let new_password = Config {
+        password: "other".to_string(),
+        ..sample_config()
+    };
+    store.set_domjudge_config(&new_password).await.unwrap();
+    assert_eq!(store.first_solves().await.unwrap(), expected);
+
+    let hidden = GroupFilters {
+        hidden: HashSet::from(["jury".to_string()]),
+        ..Default::default()
+    };
+    store.set_group_filters(&hidden).await.unwrap();
     assert!(store.first_solves().await.unwrap().is_empty());
 
     store.record_first_solve("p", "t1").await.unwrap();
-    store.set_domjudge_config(&sample_config()).await.unwrap();
+    let other_contest = Config {
+        contest_id: "other".to_string(),
+        ..sample_config()
+    };
+    store.set_domjudge_config(&other_contest).await.unwrap();
     assert!(store.first_solves().await.unwrap().is_empty());
 }
 

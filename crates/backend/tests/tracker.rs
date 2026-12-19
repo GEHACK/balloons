@@ -9,7 +9,7 @@ use bode_core::{settings::GroupFilters, snapshot::DomjudgeStatus};
 use common::fresh_store;
 use std::{
     collections::{HashMap, HashSet},
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -131,10 +131,16 @@ const SOLVED: &str =
     r#"[{"id":"s1","team_id":"t1","problem_id":"p","time":"2026-12-19T10:00:00.000+01:00"}]"#;
 const SOLVED_VERDICT: &str = r#"[{"submission_id":"s1","judgement_type_id":"AC"}]"#;
 
+type Judgements = Arc<Mutex<&'static str>>;
+
+fn judgements(json: &'static str) -> Judgements {
+    Arc::new(Mutex::new(json))
+}
+
 /// A fake DOMjudge answering `/balloons`, `/teams`, `/state`, `/submissions`
 /// and `/judgements`: balloon 1 of team `t1`, balloon 2 of team `t2`, which is
-/// in group `jury`.
-async fn fake_domjudge(submissions: &'static str, judgements: &'static str) -> String {
+/// in group `jury`. The test can change the judgements between refreshes.
+async fn fake_domjudge(submissions: &'static str, judgements: Judgements) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move {
@@ -154,7 +160,7 @@ async fn fake_domjudge(submissions: &'static str, judgements: &'static str) -> S
                     .to_string(),
                 "state" => r#"{"frozen":null,"thawed":null}"#.to_string(),
                 "submissions" => submissions.to_string(),
-                "judgements" => judgements.to_string(),
+                "judgements" => judgements.lock().unwrap().to_string(),
                 _ => "{}".to_string(),
             };
             let response = format!(
@@ -170,7 +176,7 @@ async fn fake_domjudge(submissions: &'static str, judgements: &'static str) -> S
 /// A store connected to the fake DOMjudge, hiding group `jury`.
 async fn fake_contest(
     submissions: &'static str,
-    judgements: &'static str,
+    judgements: Judgements,
 ) -> (Store, tempfile::TempDir) {
     let (store, dir) = fresh_store().await;
     store
@@ -194,7 +200,7 @@ async fn fake_contest(
 
 #[tokio::test]
 async fn refresh_hides_filtered_balloons_and_records_them_as_seen() {
-    let (store, _dir) = fake_contest(SOLVED, SOLVED_VERDICT).await;
+    let (store, _dir) = fake_contest(SOLVED, judgements(SOLVED_VERDICT)).await;
 
     let snapshot = refresh(&store).await;
 
@@ -210,15 +216,13 @@ async fn refresh_hides_filtered_balloons_and_records_them_as_seen() {
     assert_eq!(store.mark_seen(&[1, 2]).await.unwrap(), [1]);
 }
 
+const T1_AFTER_T3: &str = r#"[{"id":"s0","team_id":"t3","problem_id":"p","time":"2026-12-19T09:59:00.000+01:00"},
+    {"id":"s1","team_id":"t1","problem_id":"p","time":"2026-12-19T10:00:00.000+01:00"}]"#;
+
 #[tokio::test]
 async fn refresh_holds_balloons_until_the_first_solve_is_certain() {
     // Team t3 submitted before t1 and isn't judged yet.
-    let (store, _dir) = fake_contest(
-        r#"[{"id":"s0","team_id":"t3","problem_id":"p","time":"2026-12-19T09:59:00.000+01:00"},
-            {"id":"s1","team_id":"t1","problem_id":"p","time":"2026-12-19T10:00:00.000+01:00"}]"#,
-        SOLVED_VERDICT,
-    )
-    .await;
+    let (store, _dir) = fake_contest(T1_AFTER_T3, judgements(SOLVED_VERDICT)).await;
 
     let snapshot = refresh(&store).await;
 
@@ -228,4 +232,29 @@ async fn refresh_holds_balloons_until_the_first_solve_is_certain() {
     assert!(store.first_solves().await.unwrap().is_empty());
     // The held balloon isn't recorded as seen, so it prints once released.
     assert_eq!(store.mark_seen(&[1, 2]).await.unwrap(), [1]);
+}
+
+#[tokio::test]
+async fn a_released_first_solve_stays_with_its_team_after_a_rejudge() {
+    let verdicts = judgements(SOLVED_VERDICT);
+    let (store, _dir) = fake_contest(T1_AFTER_T3, verdicts.clone()).await;
+    assert_eq!(refresh(&store).await.held, [1]);
+
+    // t3's submission is judged wrong: t1 is certain.
+    *verdicts.lock().unwrap() = r#"[{"submission_id":"s0","judgement_type_id":"WA"},
+        {"submission_id":"s1","judgement_type_id":"AC"}]"#;
+    let released = refresh(&store).await;
+    assert!(released.held.is_empty());
+    assert_eq!(released.balloons.len(), 1);
+    assert!(released.balloons[0].first_solve);
+    let stored = HashMap::from([("p".to_string(), "t1".to_string())]);
+    assert_eq!(store.first_solves().await.unwrap(), stored);
+
+    // A rejudge makes t3's submission correct, and earlier than t1's.
+    *verdicts.lock().unwrap() = r#"[{"submission_id":"s0","judgement_type_id":"AC"},
+        {"submission_id":"s1","judgement_type_id":"AC"}]"#;
+    let rejudged = refresh(&store).await;
+    assert!(rejudged.held.is_empty());
+    assert!(rejudged.balloons[0].first_solve);
+    assert_eq!(store.first_solves().await.unwrap(), stored);
 }
