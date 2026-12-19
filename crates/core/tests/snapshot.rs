@@ -5,6 +5,7 @@ use bode_core::snapshot::{DomjudgeStatus, Snapshot};
 fn balloon(id: u32) -> Balloon {
     Balloon {
         id,
+        problem_id: "a".to_string(),
         problem_label: "A".to_string(),
         problem_rgb: "#ff0000".to_string(),
         team_id: "exteam".to_string(),

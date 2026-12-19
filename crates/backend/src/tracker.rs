@@ -1,11 +1,13 @@
 //! Keeps Bode's view of the contest in sync with DOMjudge.
 
+use crate::first_solve::{FirstSolve, excluded_teams, first_solves};
 use crate::{domjudge::Client, store::Store};
 use anyhow::Context;
 use bode_core::{
     balloon::{Balloon, Ticket, from_domjudge},
-    domjudge::Group,
+    domjudge::{Group, Team},
     print_job::PrintJob,
+    settings::GroupFilters,
     snapshot::{DomjudgeStatus, Snapshot},
 };
 use std::collections::{HashMap, HashSet};
@@ -30,6 +32,9 @@ pub struct Tracker {
     refresh_requested: Notify,
     /// Balloons whose ticket is queued or printing.
     printing: Mutex<HashSet<u32>>,
+    /// Balloons held back for their problem's first solve since Bode started:
+    /// they print automatically when released, however late.
+    held: Mutex<HashSet<u32>>,
 }
 
 impl Tracker {
@@ -39,7 +44,13 @@ impl Tracker {
             sender: watch::Sender::new(Snapshot::default()),
             refresh_requested: Notify::new(),
             printing: Mutex::default(),
+            held: Mutex::default(),
         }
+    }
+
+    /// Balloons that were held back at some point since Bode started.
+    pub fn held(&self) -> HashSet<u32> {
+        self.held.lock().unwrap().clone()
     }
 
     /// The latest published snapshot.
@@ -68,6 +79,7 @@ impl Tracker {
                 _ = self.refresh_requested.notified() => {}
             };
             let mut new = refresh(&self.store).await;
+            self.held.lock().unwrap().extend(&new.held);
             apply_tickets(&mut new.balloons, &self.tickets().await);
             new.print_jobs = match self.print_jobs().await {
                 Ok(jobs) => jobs,
@@ -85,6 +97,7 @@ impl Tracker {
     /// that reuses balloon ids. Balloons then count as new again.
     pub async fn start_new_contest(&self) -> anyhow::Result<()> {
         self.store.clear_contest().await?;
+        self.held.lock().unwrap().clear();
         self.publish_print_jobs().await;
         self.trigger_refresh();
         Ok(())
@@ -217,6 +230,66 @@ pub(crate) async fn client(store: &Store) -> anyhow::Result<Option<Client>> {
     Ok(Some(client))
 }
 
+/// Flags each problem's first solve, and takes out the undelivered balloons
+/// of problems whose first solve isn't certain yet. Returns their ids.
+async fn settle_first_solves(
+    client: &Client,
+    store: &Store,
+    teams: &[Team],
+    filters: &GroupFilters,
+    balloons: &mut Vec<Balloon>,
+) -> anyhow::Result<Vec<u32>> {
+    let mut settled = store.first_solves().await.context("reading first solves")?;
+    let mut held = Vec::new();
+    if balloons
+        .iter()
+        .any(|b| !settled.contains_key(&b.problem_id))
+    {
+        // shortcut: a problem solved only by no-first-solve teams never settles, so submissions are fetched on every refresh until a counting team solves it; cache "nothing to wait for" if DOMjudge load shows it.
+        let submissions = client
+            .fetch_submissions()
+            .await
+            .context("fetching submissions")?;
+        let judgements = client
+            .fetch_judgements()
+            .await
+            .context("fetching judgements")?;
+        let standings = first_solves(&submissions, &judgements, &excluded_teams(teams, filters))
+            .context("finding first solves")?;
+        let mut waiting = HashSet::new();
+        for (problem, standing) in standings {
+            // A settled first solve never moves, not even after a rejudge.
+            if settled.contains_key(&problem) {
+                continue;
+            }
+            match standing {
+                FirstSolve::Team(team) => {
+                    store
+                        .record_first_solve(&problem, &team)
+                        .await
+                        .context("recording a first solve")?;
+                    settled.insert(problem, team);
+                }
+                FirstSolve::Waiting => {
+                    waiting.insert(problem);
+                }
+            }
+        }
+        // A delivered balloon is never held.
+        balloons.retain(|b| {
+            let hold = !b.done && waiting.contains(&b.problem_id);
+            if hold {
+                held.push(b.id);
+            }
+            !hold
+        });
+    }
+    for b in balloons.iter_mut() {
+        b.first_solve = settled.get(&b.problem_id) == Some(&b.team_id);
+    }
+    Ok(held)
+}
+
 async fn fetch(store: &Store) -> anyhow::Result<Option<Snapshot>> {
     let Some(client) = client(store).await? else {
         return Ok(None);
@@ -228,7 +301,7 @@ async fn fetch(store: &Store) -> anyhow::Result<Option<Snapshot>> {
         .await
         .context("reading group filters")?;
     let all_ids: Vec<u32> = balloons_from_dj.iter().map(|b| b.balloon_id).collect();
-    let balloons = from_domjudge(balloons_from_dj, &teams, &filters);
+    let mut balloons = from_domjudge(balloons_from_dj, &teams, &filters);
     // Hidden balloons count as seen, so automatic printing skips them after
     // their group is shown again.
     let shown: HashSet<u32> = balloons.iter().map(|b| b.id).collect();
@@ -242,6 +315,7 @@ async fn fetch(store: &Store) -> anyhow::Result<Option<Snapshot>> {
             .await
             .context("recording hidden balloons")?;
     }
+    let held = settle_first_solves(&client, store, &teams, &filters, &mut balloons).await?;
     let frozen = client
         .fetch_contest_state()
         .await
@@ -249,6 +323,7 @@ async fn fetch(store: &Store) -> anyhow::Result<Option<Snapshot>> {
         .is_frozen();
     Ok(Some(Snapshot {
         balloons,
+        held,
         frozen,
         status: DomjudgeStatus::Ok,
         ..Default::default()

@@ -28,10 +28,26 @@ fn new_password_replaces_the_current_one() {
 
 #[test]
 fn missing_or_empty_password_keeps_the_current_one() {
+    let same_server = DomjudgeConnection {
+        base_url: "http://old/".to_string(),
+        user: "old".to_string(),
+        contest_id: "other".to_string(),
+    };
     for password in [None, Some(String::new())] {
-        let config = Config::from_settings(connection(), password, Some(&current())).unwrap();
+        let config =
+            Config::from_settings(same_server.clone(), password, Some(&current())).unwrap();
         assert_eq!(config.password, "old secret");
     }
+}
+
+#[test]
+fn changing_url_or_user_needs_the_password_again() {
+    // connection() has another URL and user than current().
+    let err = Config::from_settings(connection(), None, Some(&current())).unwrap_err();
+    assert!(
+        err.to_string().contains("password"),
+        "unexpected error: {err}"
+    );
 }
 
 #[test]

@@ -50,6 +50,7 @@ fn converts_all_fields() {
         out,
         [Balloon {
             id: 7,
+            problem_id: "b".to_string(),
             problem_label: "B".to_string(),
             problem_rgb: "#ff0000".to_string(),
             team_id: "41".to_string(),
@@ -138,17 +139,4 @@ fn team_missing_from_teams_stays_visible() {
     let out = balloon::from_domjudge(balloons, &teams, &filters(&["9"]));
 
     assert_eq!(ids(&out), [1]);
-}
-
-#[test]
-fn first_solve_is_always_false_for_now() {
-    let balloons = vec![
-        dj_balloon(1, "41", "41: A", "A"),
-        dj_balloon(2, "42", "42: B", "A"),
-    ];
-    let teams = [dj_team("41", &[]), dj_team("42", &[])];
-
-    let out = balloon::from_domjudge(balloons, &teams, &filters(&[]));
-
-    assert!(out.iter().all(|b| !b.first_solve));
 }

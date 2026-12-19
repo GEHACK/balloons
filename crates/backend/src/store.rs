@@ -39,7 +39,10 @@ impl Store {
         .await
     }
 
+    /// Also forgets the first solves: another connection may be another
+    /// contest, whose problem ids can collide.
     pub async fn set_domjudge_config(&self, config: &Config) -> Result<(), sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
         sqlx::query!(
             "INSERT INTO domjudge_connection (id, base_url, user, password, contest_id)
              VALUES (1, ?, ?, ?, ?)
@@ -53,9 +56,12 @@ impl Store {
             config.password,
             config.contest_id,
         )
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
-        Ok(())
+        sqlx::query!("DELETE FROM first_solves")
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await
     }
 
     /// The row always exists: the migration inserts it with defaults.
@@ -137,10 +143,40 @@ impl Store {
             .collect())
     }
 
-    /// Deletes every ticket and print job. Print job ids keep counting up, so
-    /// an old cover sheet can't deliver a new job.
+    /// The team of each problem's first solve, by problem id.
+    pub async fn first_solves(&self) -> Result<HashMap<String, String>, sqlx::Error> {
+        let rows = sqlx::query!(r#"SELECT problem_id as "problem_id!", team_id FROM first_solves"#)
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| (r.problem_id, r.team_id))
+            .collect())
+    }
+
+    /// Keeps the first record of a problem: a first solve never moves.
+    pub async fn record_first_solve(
+        &self,
+        problem_id: &str,
+        team_id: &str,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query!(
+            "INSERT INTO first_solves (problem_id, team_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+            problem_id,
+            team_id
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Deletes every ticket, print job and first solve. Print job ids keep
+    /// counting up, so an old cover sheet can't deliver a new job.
     pub async fn clear_contest(&self) -> Result<(), sqlx::Error> {
         let mut tx = self.pool.begin().await?;
+        sqlx::query!("DELETE FROM first_solves")
+            .execute(&mut *tx)
+            .await?;
         sqlx::query!("DELETE FROM tickets")
             .execute(&mut *tx)
             .await?;
@@ -150,11 +186,22 @@ impl Store {
         tx.commit().await
     }
 
-    /// Gives these balloons a row, and returns the ones that had none.
+    /// Gives these balloons a row, and returns the ones that had none. Opens
+    /// a write transaction only when some have none: it runs on every refresh.
     pub async fn mark_seen(&self, balloon_ids: &[u32]) -> Result<Vec<u32>, sqlx::Error> {
+        let known = self.tickets().await?;
+        let unknown: Vec<u32> = balloon_ids
+            .iter()
+            .copied()
+            .filter(|id| !known.contains_key(id))
+            .collect();
+        if unknown.is_empty() {
+            return Ok(unknown);
+        }
         let mut tx = self.pool.begin().await?;
         let mut new = Vec::new();
-        for &id in balloon_ids {
+        // The insert still decides what is new: another task may have won the race.
+        for id in unknown {
             let inserted = sqlx::query!(
                 "INSERT INTO tickets (balloon_id) VALUES (?) ON CONFLICT DO NOTHING",
                 id
@@ -289,10 +336,14 @@ impl Store {
         Ok(filters)
     }
 
-    /// Replaces all filters at once, in one transaction.
+    /// Replaces all filters at once, in one transaction. Also forgets the
+    /// first solves: the filters decide which teams count.
     pub async fn set_group_filters(&self, new_filters: &GroupFilters) -> Result<(), sqlx::Error> {
         let mut tx = self.pool.begin().await?;
 
+        sqlx::query!("DELETE FROM first_solves")
+            .execute(&mut *tx)
+            .await?;
         sqlx::query!("DELETE FROM group_filters")
             .execute(&mut *tx)
             .await?;

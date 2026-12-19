@@ -7,7 +7,11 @@ use bode_backend::{
 };
 use bode_core::{settings::GroupFilters, snapshot::DomjudgeStatus};
 use common::fresh_store;
-use std::{collections::HashSet, sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::Duration,
+};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::timeout;
 use tokio_stream::StreamExt;
@@ -123,9 +127,14 @@ async fn updates_follow_the_running_tracker() {
         .expect("no error snapshot within 10 seconds");
 }
 
-/// A fake DOMjudge answering `/balloons`, `/teams` and `/state`: balloon 1 of
-/// team `t1`, balloon 2 of team `t2`, which is in group `jury`.
-async fn fake_domjudge() -> String {
+const SOLVED: &str =
+    r#"[{"id":"s1","team_id":"t1","problem_id":"p","time":"2026-12-19T10:00:00.000+01:00"}]"#;
+const SOLVED_VERDICT: &str = r#"[{"submission_id":"s1","judgement_type_id":"AC"}]"#;
+
+/// A fake DOMjudge answering `/balloons`, `/teams`, `/state`, `/submissions`
+/// and `/judgements`: balloon 1 of team `t1`, balloon 2 of team `t2`, which is
+/// in group `jury`.
+async fn fake_domjudge(submissions: &'static str, judgements: &'static str) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move {
@@ -144,6 +153,8 @@ async fn fake_domjudge() -> String {
                 "teams" => r#"[{"id":"t1","group_ids":["part"]},{"id":"t2","group_ids":["jury"]}]"#
                     .to_string(),
                 "state" => r#"{"frozen":null,"thawed":null}"#.to_string(),
+                "submissions" => submissions.to_string(),
+                "judgements" => judgements.to_string(),
                 _ => "{}".to_string(),
             };
             let response = format!(
@@ -156,12 +167,15 @@ async fn fake_domjudge() -> String {
     url
 }
 
-#[tokio::test]
-async fn refresh_hides_filtered_balloons_and_records_them_as_seen() {
-    let (store, _dir) = fresh_store().await;
+/// A store connected to the fake DOMjudge, hiding group `jury`.
+async fn fake_contest(
+    submissions: &'static str,
+    judgements: &'static str,
+) -> (Store, tempfile::TempDir) {
+    let (store, dir) = fresh_store().await;
     store
         .set_domjudge_config(&Config {
-            base_url: fake_domjudge().await,
+            base_url: fake_domjudge(submissions, judgements).await,
             user: "balloon".to_string(),
             password: "secret".to_string(),
             contest_id: "demo".to_string(),
@@ -175,12 +189,43 @@ async fn refresh_hides_filtered_balloons_and_records_them_as_seen() {
         })
         .await
         .unwrap();
+    (store, dir)
+}
+
+#[tokio::test]
+async fn refresh_hides_filtered_balloons_and_records_them_as_seen() {
+    let (store, _dir) = fake_contest(SOLVED, SOLVED_VERDICT).await;
 
     let snapshot = refresh(&store).await;
 
     assert_eq!(snapshot.status, DomjudgeStatus::Ok);
     let ids: Vec<u32> = snapshot.balloons.iter().map(|b| b.id).collect();
     assert_eq!(ids, [1]);
+    assert!(snapshot.balloons[0].first_solve);
+    assert_eq!(
+        store.first_solves().await.unwrap(),
+        HashMap::from([("p".to_string(), "t1".to_string())])
+    );
     // The hidden balloon counts as seen, the shown one is left for printing.
+    assert_eq!(store.mark_seen(&[1, 2]).await.unwrap(), [1]);
+}
+
+#[tokio::test]
+async fn refresh_holds_balloons_until_the_first_solve_is_certain() {
+    // Team t3 submitted before t1 and isn't judged yet.
+    let (store, _dir) = fake_contest(
+        r#"[{"id":"s0","team_id":"t3","problem_id":"p","time":"2026-12-19T09:59:00.000+01:00"},
+            {"id":"s1","team_id":"t1","problem_id":"p","time":"2026-12-19T10:00:00.000+01:00"}]"#,
+        SOLVED_VERDICT,
+    )
+    .await;
+
+    let snapshot = refresh(&store).await;
+
+    assert_eq!(snapshot.status, DomjudgeStatus::Ok);
+    assert!(snapshot.balloons.is_empty());
+    assert_eq!(snapshot.held, [1]);
+    assert!(store.first_solves().await.unwrap().is_empty());
+    // The held balloon isn't recorded as seen, so it prints once released.
     assert_eq!(store.mark_seen(&[1, 2]).await.unwrap(), [1]);
 }

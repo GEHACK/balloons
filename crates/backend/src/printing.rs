@@ -10,6 +10,7 @@ use crate::tracker::Tracker;
 use anyhow::Context;
 use bode_core::balloon::Balloon;
 use bode_core::snapshot::DomjudgeStatus;
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{Mutex, mpsc};
@@ -184,7 +185,7 @@ impl Printing {
                     continue;
                 }
             };
-            to_print(&snapshot.balloons, &new, unix_now())
+            to_print(&snapshot.balloons, &new, unix_now(), &self.tracker.held())
                 .into_iter()
                 .for_each(|id| self.print(id));
         }
@@ -192,11 +193,15 @@ impl Printing {
 }
 
 /// The balloons to print automatically: the `new` ones (not seen before) that
-/// were submitted within [`AUTO_PRINT_WINDOW`] of `now`.
-pub fn to_print(balloons: &[Balloon], new: &[u32], now: f64) -> Vec<u32> {
+/// were submitted within [`AUTO_PRINT_WINDOW`] of `now`, or were `held` for
+/// their problem's first solve, however long ago.
+pub fn to_print(balloons: &[Balloon], new: &[u32], now: f64, held: &HashSet<u32>) -> Vec<u32> {
     balloons
         .iter()
-        .filter(|b| new.contains(&b.id) && b.submitted_within(now, AUTO_PRINT_WINDOW))
+        .filter(|b| {
+            new.contains(&b.id)
+                && (held.contains(&b.id) || b.submitted_within(now, AUTO_PRINT_WINDOW))
+        })
         .map(|b| b.id)
         .collect()
 }

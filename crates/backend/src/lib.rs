@@ -4,6 +4,7 @@
 pub mod clock;
 pub mod domjudge;
 pub mod event_feed;
+pub mod first_solve;
 pub mod maps;
 pub mod print_jobs;
 pub mod printer;

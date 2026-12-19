@@ -35,6 +35,26 @@ pub struct Team {
     pub group_ids: Vec<String>,
 }
 
+/// An entry of `/submissions`.
+#[derive(Debug, Deserialize)]
+pub struct Submission {
+    pub id: String,
+    /// External team id, the same as in `/teams` and `/balloons`.
+    pub team_id: String,
+    /// External problem id, the same as a balloon's `contestproblem.id`.
+    pub problem_id: String,
+    /// RFC 3339 with milliseconds, e.g. `2026-12-19T10:00:00.123+01:00`.
+    pub time: String,
+}
+
+/// An entry of `/judgements`. DOMjudge lists only the valid ones.
+#[derive(Debug, Deserialize)]
+pub struct Judgement {
+    pub submission_id: String,
+    /// `None` while judging, `"AC"` when correct.
+    pub judgement_type_id: Option<String>,
+}
+
 /// A team group (category), e.g. `participants` or `jury`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Group {

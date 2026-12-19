@@ -1,9 +1,11 @@
 use bode_backend::printing::to_print;
 use bode_core::balloon::{Balloon, Ticket};
+use std::collections::HashSet;
 
 fn balloon(id: u32, submitted_at: Option<f64>) -> Balloon {
     Balloon {
         id,
+        problem_id: "a".to_string(),
         problem_label: "A".to_string(),
         problem_rgb: "#ff0000".to_string(),
         team_id: "t".to_string(),
@@ -25,11 +27,23 @@ fn prints_only_new_recent_balloons() {
         balloon(3, Some(now - 10.0)),  // recent but already seen
         balloon(4, None),              // unknown time counts as recent
     ];
-    assert_eq!(to_print(&balloons, &[1, 2, 4], now), [1, 4]);
+    assert_eq!(
+        to_print(&balloons, &[1, 2, 4], now, &HashSet::new()),
+        [1, 4]
+    );
 }
 
 #[test]
 fn a_submission_exactly_at_the_window_prints() {
     let now = 10_000.0;
-    assert_eq!(to_print(&[balloon(1, Some(now - 300.0))], &[1], now), [1]);
+    let balloons = [balloon(1, Some(now - 300.0))];
+    assert_eq!(to_print(&balloons, &[1], now, &HashSet::new()), [1]);
+}
+
+#[test]
+fn a_held_balloon_prints_however_old() {
+    let now = 10_000.0;
+    let balloons = [balloon(1, Some(now - 600.0))];
+    assert_eq!(to_print(&balloons, &[1], now, &HashSet::from([1])), [1]);
+    assert!(to_print(&balloons, &[1], now, &HashSet::new()).is_empty());
 }
