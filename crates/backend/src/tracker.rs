@@ -260,11 +260,12 @@ async fn settle_first_solves(
 ) -> anyhow::Result<Vec<(u32, String)>> {
     let mut settled = store.first_solves().await.context("reading first solves")?;
     let mut held = Vec::new();
+    let excluded = excluded_teams(teams, filters);
+    // Only a balloon of a team that can be the first solve needs the submissions: others are never held or flagged.
     if balloons
         .iter()
-        .any(|b| !settled.contains_key(&b.problem_id))
+        .any(|b| !settled.contains_key(&b.problem_id) && !excluded.contains(b.team_id.as_str()))
     {
-        // shortcut: a problem solved only by no-first-solve teams never settles, so submissions are fetched on every refresh until a counting team solves it; cache "nothing to wait for" if DOMjudge load shows it.
         let submissions = client
             .fetch_submissions()
             .await
@@ -273,7 +274,6 @@ async fn settle_first_solves(
             .fetch_judgements()
             .await
             .context("fetching judgements")?;
-        let excluded = excluded_teams(teams, filters);
         let standings =
             first_solves(&submissions, &judgements, &excluded).context("finding first solves")?;
         let mut waiting = HashSet::new();

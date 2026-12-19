@@ -263,6 +263,26 @@ async fn a_no_first_solve_team_is_never_held() {
 }
 
 #[tokio::test]
+async fn a_problem_solved_only_by_no_first_solve_teams_needs_no_submissions() {
+    // Unreadable submissions would fail the refresh if they were fetched.
+    let (store, _dir) = fake_contest("not json", judgements("not json")).await;
+    store
+        .set_group_filters(&GroupFilters {
+            hidden: HashSet::from(["jury".to_string()]),
+            no_first_solve: HashSet::from(["part".to_string()]),
+        })
+        .await
+        .unwrap();
+
+    let (snapshot, held) = refresh(&store).await;
+
+    assert_eq!(snapshot.status, DomjudgeStatus::Ok);
+    assert!(held.is_empty());
+    assert_eq!(snapshot.balloons.len(), 1);
+    assert!(!snapshot.balloons[0].first_solve);
+}
+
+#[tokio::test]
 async fn a_released_first_solve_stays_with_its_team_after_a_rejudge() {
     let verdicts = judgements(SOLVED_VERDICT);
     let (store, _dir) = fake_contest(T1_AFTER_T3, verdicts.clone()).await;
