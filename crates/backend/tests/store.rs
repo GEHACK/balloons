@@ -3,6 +3,7 @@ mod common;
 use std::collections::HashSet;
 
 use bode_backend::domjudge::Config;
+use bode_backend::store::Store;
 use bode_core::balloon::Ticket;
 use bode_core::map::MapUrl;
 use bode_core::settings::{GroupFilters, PrinterSettings};
@@ -176,8 +177,9 @@ async fn map_switch_starts_on_and_round_trips() {
 #[tokio::test]
 async fn a_first_solve_never_moves_and_is_forgotten_with_the_contest_or_filters() {
     let (store, _dir) = fresh_store().await;
-    store.record_first_solve("p", "t1").await.unwrap();
-    store.record_first_solve("p", "t2").await.unwrap();
+    store.set_domjudge_config(&sample_config()).await.unwrap();
+    record(&store, "p", "t1").await;
+    record(&store, "p", "t2").await;
     let expected = std::collections::HashMap::from([("p".to_string(), "t1".to_string())]);
     assert_eq!(store.first_solves().await.unwrap(), expected);
 
@@ -185,8 +187,7 @@ async fn a_first_solve_never_moves_and_is_forgotten_with_the_contest_or_filters(
     assert!(store.first_solves().await.unwrap().is_empty());
 
     // Saving unchanged settings keeps them.
-    store.set_domjudge_config(&sample_config()).await.unwrap();
-    store.record_first_solve("p", "t1").await.unwrap();
+    record(&store, "p", "t1").await;
     store
         .set_group_filters(&GroupFilters::default())
         .await
@@ -206,13 +207,58 @@ async fn a_first_solve_never_moves_and_is_forgotten_with_the_contest_or_filters(
     store.set_group_filters(&hidden).await.unwrap();
     assert!(store.first_solves().await.unwrap().is_empty());
 
-    store.record_first_solve("p", "t1").await.unwrap();
+    record(&store, "p", "t1").await;
     let other_contest = Config {
         contest_id: "other".to_string(),
         ..sample_config()
     };
     store.set_domjudge_config(&other_contest).await.unwrap();
     assert!(store.first_solves().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn first_solves_found_before_a_save_are_not_kept() {
+    let (store, _dir) = fresh_store().await;
+    store.set_domjudge_config(&sample_config()).await.unwrap();
+    let solve = [("p".to_string(), "t1".to_string())];
+    let old_filters = GroupFilters::default();
+    let hidden = GroupFilters {
+        hidden: HashSet::from(["jury".to_string()]),
+        ..Default::default()
+    };
+    store.set_group_filters(&hidden).await.unwrap();
+
+    // A refresh that read the old filters finishes after the save.
+    store
+        .record_first_solves(&solve, &old_filters, &sample_config())
+        .await
+        .unwrap();
+    assert!(store.first_solves().await.unwrap().is_empty());
+
+    // Likewise for a refresh of another contest.
+    let other_contest = Config {
+        contest_id: "other".to_string(),
+        ..sample_config()
+    };
+    store
+        .record_first_solves(&solve, &hidden, &other_contest)
+        .await
+        .unwrap();
+    assert!(store.first_solves().await.unwrap().is_empty());
+}
+
+/// Records a first solve as a refresh would, with the stored settings.
+async fn record(store: &Store, problem: &str, team: &str) {
+    let filters = store.group_filters().await.unwrap();
+    let config = store.domjudge_config().await.unwrap().unwrap();
+    store
+        .record_first_solves(
+            &[(problem.to_string(), team.to_string())],
+            &filters,
+            &config,
+        )
+        .await
+        .unwrap();
 }
 
 #[tokio::test]

@@ -258,6 +258,7 @@ async fn settle_first_solves(
         let standings =
             first_solves(&submissions, &judgements, &excluded).context("finding first solves")?;
         let mut waiting = HashSet::new();
+        let mut found = Vec::new();
         for (problem, standing) in standings {
             // A settled first solve never moves, not even after a rejudge.
             if settled.contains_key(&problem) {
@@ -265,16 +266,19 @@ async fn settle_first_solves(
             }
             match standing {
                 FirstSolve::Team(team) => {
-                    store
-                        .record_first_solve(&problem, &team)
-                        .await
-                        .context("recording a first solve")?;
+                    found.push((problem.clone(), team.clone()));
                     settled.insert(problem, team);
                 }
                 FirstSolve::Waiting => {
                     waiting.insert(problem);
                 }
             }
+        }
+        if !found.is_empty() {
+            store
+                .record_first_solves(&found, filters, client.config())
+                .await
+                .context("recording first solves")?;
         }
         // A delivered balloon is never held, nor one of a team that can't be
         // the first solve.

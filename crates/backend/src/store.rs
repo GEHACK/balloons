@@ -42,10 +42,10 @@ impl Store {
     /// Forgets the first solves when the server or contest changes: another
     /// contest's problem ids can collide.
     pub async fn set_domjudge_config(&self, config: &Config) -> Result<(), sqlx::Error> {
-        let same_contest = self.domjudge_config().await?.is_some_and(|old| {
-            (old.base_url.as_str(), old.contest_id.as_str())
-                == (config.base_url.as_str(), config.contest_id.as_str())
-        });
+        let same_contest = self
+            .domjudge_config()
+            .await?
+            .is_some_and(|old| old.same_contest(config));
         let mut tx = self.pool.begin().await?;
         sqlx::query!(
             "INSERT INTO domjudge_connection (id, base_url, user, password, contest_id)
@@ -160,19 +160,37 @@ impl Store {
             .collect())
     }
 
-    /// Keeps the first record of a problem: a first solve never moves.
-    pub async fn record_first_solve(
+    /// Records `(problem id, team id)` pairs found with `filters` on
+    /// `config`'s contest. Keeps the first record of a problem: a first solve
+    /// never moves. If a save changed either meanwhile, it cleared the first
+    /// solves before these landed: they are forgotten again, and the next
+    /// refresh finds them anew.
+    pub async fn record_first_solves(
         &self,
-        problem_id: &str,
-        team_id: &str,
+        solves: &[(String, String)],
+        filters: &GroupFilters,
+        config: &Config,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query!(
-            "INSERT INTO first_solves (problem_id, team_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
-            problem_id,
-            team_id
-        )
-        .execute(&self.pool)
-        .await?;
+        let mut tx = self.pool.begin().await?;
+        for (problem_id, team_id) in solves {
+            sqlx::query!(
+                "INSERT INTO first_solves (problem_id, team_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+                problem_id,
+                team_id
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        let same_contest = self
+            .domjudge_config()
+            .await?
+            .is_some_and(|now| now.same_contest(config));
+        if !same_contest || self.group_filters().await? != *filters {
+            sqlx::query!("DELETE FROM first_solves")
+                .execute(&self.pool)
+                .await?;
+        }
         Ok(())
     }
 
