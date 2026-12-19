@@ -11,6 +11,8 @@ pub fn Settings() -> Element {
     let filters = use_server_future(api::group_filters)?;
     let print_jobs = use_server_future(api::print_jobs_enabled)?;
     let map = use_server_future(api::map_settings)?;
+    // Bumped when the connection is saved, so the group list loads from the new one.
+    let connection_saved = use_signal(|| 0u32);
 
     rsx! {
         Header {
@@ -24,7 +26,7 @@ pub fn Settings() -> Element {
             h1 { class: "text-xl font-bold", "Settings" }
             match current() {
                 Some(Ok(current)) => rsx! {
-                    DomjudgeForm { current }
+                    DomjudgeForm { current, connection_saved }
                 },
                 Some(Err(e)) => {
                     let message = api::error_message(&e);
@@ -36,7 +38,7 @@ pub fn Settings() -> Element {
             }
             match filters() {
                 Some(Ok(current)) => rsx! {
-                    GroupFiltersForm { current }
+                    GroupFiltersForm { current, connection_saved }
                 },
                 Some(Err(e)) => {
                     let message = api::error_message(&e);
@@ -89,7 +91,7 @@ pub fn Settings() -> Element {
 
 /// `current` is `None` before the first save; then a password is required.
 #[component]
-fn DomjudgeForm(current: Option<DomjudgeConnection>) -> Element {
+fn DomjudgeForm(current: Option<DomjudgeConnection>, mut connection_saved: Signal<u32>) -> Element {
     let toasts = use_toasts();
     let configured = current.is_some();
     let initial = current.unwrap_or_default();
@@ -116,6 +118,7 @@ fn DomjudgeForm(current: Option<DomjudgeConnection>) -> Element {
         match api::set_domjudge_connection(connection, new_password).await {
             Ok(()) => {
                 password.set(String::new());
+                connection_saved += 1;
                 toasts.info("DOMjudge connection saved.");
             }
             Err(e) => {
@@ -368,7 +371,7 @@ fn NewContest() -> Element {
 /// Which DOMjudge groups' balloons Bode hides, and which never count as first
 /// solve. Groups load from DOMjudge separately, so the form works without them.
 #[component]
-fn GroupFiltersForm(current: GroupFilters) -> Element {
+fn GroupFiltersForm(current: GroupFilters, connection_saved: Signal<u32>) -> Element {
     let toasts = use_toasts();
     let sorted = |ids: &std::collections::HashSet<String>| {
         let mut ids: Vec<String> = ids.iter().cloned().collect();
@@ -377,7 +380,10 @@ fn GroupFiltersForm(current: GroupFilters) -> Element {
     };
     let hidden = use_signal(|| sorted(&current.hidden));
     let no_first_solve = use_signal(|| sorted(&current.no_first_solve));
-    let groups = use_resource(api::domjudge_groups);
+    let groups = use_resource(move || {
+        connection_saved();
+        api::domjudge_groups()
+    });
     let mut saving = use_signal(|| false);
 
     let save = move |event: FormEvent| async move {
