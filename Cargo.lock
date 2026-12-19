@@ -458,7 +458,6 @@ dependencies = [
  "bode-core",
  "dioxus",
  "gloo-timers",
- "serde_json",
  "tokio",
  "tokio-stream",
 ]

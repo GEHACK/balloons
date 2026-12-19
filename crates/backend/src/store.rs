@@ -70,30 +70,17 @@ impl Store {
         tx.commit().await
     }
 
-    /// The row always exists: the migration inserts it with defaults.
-    pub async fn map_url(&self) -> Result<MapUrl, sqlx::Error> {
-        let url = sqlx::query_scalar!("SELECT map_url FROM settings")
+    /// Whether tickets get a map, and the URL they get it from. The row always
+    /// exists: the migration inserts it with defaults.
+    pub async fn map_settings(&self) -> Result<(bool, MapUrl), sqlx::Error> {
+        let row = sqlx::query!(r#"SELECT map AS "map: bool", map_url FROM settings"#)
             .fetch_one(&self.pool)
             .await?;
-        Ok(MapUrl(url))
+        Ok((row.map, MapUrl(row.map_url)))
     }
 
-    pub async fn set_map_url(&self, url: &MapUrl) -> Result<(), sqlx::Error> {
-        sqlx::query!("UPDATE settings SET map_url = ?", url.0)
-            .execute(&self.pool)
-            .await?;
-        Ok(())
-    }
-
-    /// Whether tickets get a map.
-    pub async fn map_enabled(&self) -> Result<bool, sqlx::Error> {
-        sqlx::query_scalar!(r#"SELECT map AS "map: bool" FROM settings"#)
-            .fetch_one(&self.pool)
-            .await
-    }
-
-    pub async fn set_map_enabled(&self, enabled: bool) -> Result<(), sqlx::Error> {
-        sqlx::query!("UPDATE settings SET map = ?", enabled)
+    pub async fn set_map_settings(&self, enabled: bool, url: &MapUrl) -> Result<(), sqlx::Error> {
+        sqlx::query!("UPDATE settings SET map = ?, map_url = ?", enabled, url.0)
             .execute(&self.pool)
             .await?;
         Ok(())
@@ -114,10 +101,16 @@ impl Store {
         })
     }
 
+    /// Turning automatic printing on marks the `shown` balloons as seen, so
+    /// only balloons that come later print.
     pub async fn set_printer_settings(
         &self,
         settings: &PrinterSettings,
+        shown: &[u32],
     ) -> Result<(), sqlx::Error> {
+        if settings.auto_print && !self.printer_settings().await?.auto_print {
+            self.mark_seen(shown).await?;
+        }
         sqlx::query!(
             "UPDATE printer SET address = ?, width_dots = ?, auto_print = ?",
             settings.address,
@@ -352,8 +345,10 @@ impl Store {
             match row.filter.as_str() {
                 HIDDEN => filters.hidden.insert(row.group_id),
                 NO_FIRST_SOLVE => filters.no_first_solve.insert(row.group_id),
-                // Unknown filter names are ignored. TODO: log them once Bode has logging.
-                _other => false,
+                other => {
+                    eprintln!("ignoring unknown group filter {other:?}");
+                    false
+                }
             };
         }
 

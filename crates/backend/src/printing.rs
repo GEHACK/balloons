@@ -13,7 +13,7 @@ use bode_core::snapshot::DomjudgeStatus;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{Mutex, mpsc};
+use tokio::sync::mpsc;
 use tokio_stream::StreamExt;
 
 /// Waits before each retry: three retries after the first attempt.
@@ -40,20 +40,20 @@ pub struct Printing {
     renderer: Arc<Renderer>,
     maps: Maps,
     queue: mpsc::UnboundedSender<u32>,
-    receiver: Mutex<Option<mpsc::UnboundedReceiver<u32>>>,
 }
 
 impl Printing {
-    pub fn new(store: Store, tracker: Arc<Tracker>) -> Self {
+    /// The queue's receiving end goes to [`Printing::run`].
+    pub fn new(store: Store, tracker: Arc<Tracker>) -> (Self, mpsc::UnboundedReceiver<u32>) {
         let (queue, receiver) = mpsc::unbounded_channel();
-        Printing {
+        let printing = Printing {
             store,
             tracker,
             renderer: Arc::new(Renderer::new()),
             maps: Maps::new(),
             queue,
-            receiver: Mutex::new(Some(receiver)),
-        }
+        };
+        (printing, receiver)
     }
 
     /// Queues a ticket, unless the balloon is already queued or printing.
@@ -64,14 +64,8 @@ impl Printing {
         }
     }
 
-    /// Prints queued tickets and new balloons. Never returns: spawn it, once.
-    pub async fn run(self: Arc<Self>) -> ! {
-        let mut receiver = self
-            .receiver
-            .lock()
-            .await
-            .take()
-            .expect("Printing::run may only run once");
+    /// Prints queued tickets and new balloons. Never returns: spawn it.
+    pub async fn run(self: Arc<Self>, mut receiver: mpsc::UnboundedReceiver<u32>) -> ! {
         tokio::spawn(self.clone().print_new_balloons());
         loop {
             let balloon_id = receiver.recv().await.expect("the sender lives in self");
@@ -102,13 +96,15 @@ impl Printing {
             .iter()
             .find(|b| b.id == balloon_id)
             .with_context(|| format!("balloon {balloon_id} is not in the list"))?;
-        let mut ticket = TicketData::new(balloon, &snapshot.balloons, now("%d-%m-%Y %H:%M"));
-        ticket.map = self.map(balloon).await;
         let settings = self
             .store
             .printer_settings()
             .await
             .context("reading the printer settings")?;
+        // A missing or malformed address won't get better with a retry.
+        settings.host_port().map_err(anyhow::Error::msg)?;
+        let mut ticket = TicketData::new(balloon, &snapshot.balloons, now("%d-%m-%Y %H:%M"));
+        ticket.map = self.map(balloon).await;
         let png = {
             let (renderer, settings) = (self.renderer.clone(), settings.clone());
             tokio::task::spawn_blocking(move || renderer.render(&ticket, settings.width_dots))
@@ -129,10 +125,10 @@ impl Printing {
     /// The team's map, or `None` with maps off, without a map URL or when it
     /// can't be fetched: a ticket without a map beats no ticket.
     async fn map(&self, balloon: &Balloon) -> Option<Vec<u8>> {
-        let template = match (self.store.map_enabled().await, self.store.map_url().await) {
-            (Ok(false), _) => return None,
-            (Ok(true), Ok(template)) => template,
-            (Err(e), _) | (_, Err(e)) => {
+        let template = match self.store.map_settings().await {
+            Ok((true, template)) => template,
+            Ok((false, _)) => return None,
+            Err(e) => {
                 eprintln!("reading the map setting: {e}");
                 return None;
             }
@@ -192,14 +188,16 @@ impl Printing {
     }
 }
 
-/// The balloons to print automatically: the `new` ones (not seen before) that
-/// were submitted within [`AUTO_PRINT_WINDOW`] of `now`, or were `held` for
-/// their problem's first solve, however long ago.
+/// The balloons to print automatically: the undelivered `new` ones (not seen
+/// before) that were submitted within `AUTO_PRINT_WINDOW` of `now`, or were
+/// `held` for their problem's first solve, however long ago. A delivered
+/// balloon never needs a ticket, e.g. one handed out while Bode was down.
 pub fn to_print(balloons: &[Balloon], new: &[u32], now: f64, held: &HashSet<u32>) -> Vec<u32> {
     balloons
         .iter()
         .filter(|b| {
-            new.contains(&b.id)
+            !b.done
+                && new.contains(&b.id)
                 && (held.contains(&b.id) || b.submitted_within(now, AUTO_PRINT_WINDOW))
         })
         .map(|b| b.id)

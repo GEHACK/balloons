@@ -4,6 +4,13 @@ use bode_backend::print_jobs::{self, Submission};
 use bode_backend::tracker::Tracker;
 use common::fresh_store;
 
+#[test]
+fn the_answer_holds_the_scan_code_or_an_empty_one() {
+    let json = |id| serde_json::to_string(&print_jobs::answer(id)).unwrap();
+    assert_eq!(json(Some(3)), r#"{"print_job_id":"P3"}"#);
+    assert_eq!(json(None), r#"{"print_job_id":""}"#);
+}
+
 fn submission(team: Option<&str>, ip: Option<&str>) -> Submission {
     Submission {
         team_name: team.map(str::to_string),

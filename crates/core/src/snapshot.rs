@@ -8,8 +8,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Snapshot {
     pub balloons: Vec<Balloon>,
-    /// Balloons left out because their problem's first solve isn't certain yet.
-    pub held: Vec<u32>,
+    /// Labels of the problems whose balloons are held back until their first
+    /// solve is certain: they are in DOMjudge's list but not in `balloons`.
+    pub held_problems: Vec<String>,
     /// `None` while print jobs are turned off.
     pub print_jobs: Option<Vec<PrintJob>>,
     pub frozen: bool,

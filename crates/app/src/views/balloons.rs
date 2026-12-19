@@ -188,6 +188,7 @@ pub fn Balloons() -> Element {
                 connected,
                 status: snapshot.status.clone(),
                 frozen: snapshot.frozen,
+                held: snapshot.held_problems.clone(),
             }
             ScanBox {
                 balloons: snapshot.balloons.clone(),
@@ -223,7 +224,8 @@ fn ListSection(title: String, count: usize, empty: String, children: Element) ->
 
 /// What's wrong with the lists, for as long as it lasts, unlike a toast.
 #[component]
-fn Banners(connected: bool, status: DomjudgeStatus, frozen: bool) -> Element {
+fn Banners(connected: bool, status: DomjudgeStatus, frozen: bool, held: Vec<String>) -> Element {
+    let held = held.join(", ");
     rsx! {
         if !connected {
             Banner { tone: Tone::Bad,
@@ -241,6 +243,11 @@ fn Banners(connected: bool, status: DomjudgeStatus, frozen: bool) -> Element {
                 Banner { tone: Tone::Bad, "DOMjudge: {e}. The balloons shown are the last ones Bode got." }
             },
             DomjudgeStatus::Ok => rsx! {},
+        }
+        if !held.is_empty() {
+            Banner { tone: Tone::Info,
+                "Balloons of problem {held} are held back until their first solve is certain: an earlier submission has no verdict yet."
+            }
         }
         if frozen {
             Banner { tone: Tone::Info,

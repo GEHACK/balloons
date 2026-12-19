@@ -30,6 +30,9 @@ pub struct Tracker {
     store: Store,
     sender: watch::Sender<Snapshot>,
     refresh_requested: Notify,
+    /// Held during a refresh, so "new contest" can't clear the store in the
+    /// middle of one and have it record a first solve of the old contest.
+    refreshing: tokio::sync::Mutex<()>,
     /// Balloons whose ticket is queued or printing.
     printing: Mutex<HashSet<u32>>,
     /// Balloons held back for their problem's first solve since Bode started:
@@ -43,6 +46,7 @@ impl Tracker {
             store,
             sender: watch::Sender::new(Snapshot::default()),
             refresh_requested: Notify::new(),
+            refreshing: tokio::sync::Mutex::default(),
             printing: Mutex::default(),
             held: Mutex::default(),
         }
@@ -78,8 +82,9 @@ impl Tracker {
                 _ = interval.tick() => {}
                 _ = self.refresh_requested.notified() => {}
             };
-            let mut new = refresh(&self.store).await;
-            self.held.lock().unwrap().extend(&new.held);
+            let refreshing = self.refreshing.lock().await;
+            let (mut new, held) = refresh(&self.store).await;
+            self.held.lock().unwrap().extend(held);
             apply_tickets(&mut new.balloons, &self.tickets().await);
             new.print_jobs = match self.print_jobs().await {
                 Ok(jobs) => jobs,
@@ -89,6 +94,7 @@ impl Tracker {
                 }
             };
             self.sender.send_if_modified(|current| current.merge(new));
+            drop(refreshing);
             tokio::time::sleep(REFRESH_PAUSE).await;
         }
     }
@@ -96,6 +102,7 @@ impl Tracker {
     /// Forgets every ticket and print job, for a new contest on a DOMjudge
     /// that reuses balloon ids. Balloons then count as new again.
     pub async fn start_new_contest(&self) -> anyhow::Result<()> {
+        let _refreshing = self.refreshing.lock().await;
         self.store.clear_contest().await?;
         self.held.lock().unwrap().clear();
         self.publish_print_jobs().await;
@@ -122,8 +129,18 @@ impl Tracker {
         Ok(())
     }
 
-    /// Marks the ticket as printing. `false` if it already was.
+    /// Marks the ticket as printing. `false` if it already was, or if the
+    /// balloon isn't in the list: a failed print of it would record it as seen.
     pub fn start_printing(&self, balloon_id: u32) -> bool {
+        if !self
+            .sender
+            .borrow()
+            .balloons
+            .iter()
+            .any(|b| b.id == balloon_id)
+        {
+            return false;
+        }
         if !self.printing.lock().unwrap().insert(balloon_id) {
             return false;
         }
@@ -192,20 +209,22 @@ fn apply_tickets(balloons: &mut [Balloon], tickets: &HashMap<u32, Ticket>) -> bo
     changed
 }
 
-/// Fetches everything once. Never fails: every outcome is a snapshot, and on
-/// an error it has no balloons ([`Snapshot::merge`] keeps the last ones).
-pub async fn refresh(store: &Store) -> Snapshot {
-    match fetch(store).await {
-        Ok(Some(snapshot)) => snapshot,
-        Ok(None) => Snapshot {
-            status: DomjudgeStatus::Unconfigured,
+/// Fetches everything once, with the ids of the balloons held back for their
+/// problem's first solve. Never fails: every outcome is a snapshot, and on an
+/// error it has no balloons ([`Snapshot::merge`] keeps the last ones).
+pub async fn refresh(store: &Store) -> (Snapshot, Vec<u32>) {
+    let status = match fetch(store).await {
+        Ok(Some(fetched)) => return fetched,
+        Ok(None) => DomjudgeStatus::Unconfigured,
+        Err(e) => DomjudgeStatus::Error(format!("{e:#}")),
+    };
+    (
+        Snapshot {
+            status,
             ..Default::default()
         },
-        Err(e) => Snapshot {
-            status: DomjudgeStatus::Error(format!("{e:#}")),
-            ..Default::default()
-        },
-    }
+        Vec::new(),
+    )
 }
 
 /// The contest's groups, for picking filters. `None` without a connection.
@@ -226,19 +245,19 @@ pub(crate) async fn client(store: &Store) -> anyhow::Result<Option<Client>> {
     else {
         return Ok(None);
     };
-    let client = Client::new(config).context("creating DOMjudge client")?;
-    Ok(Some(client))
+    Ok(Some(Client::new(config)))
 }
 
 /// Flags each problem's first solve, and takes out the undelivered balloons
-/// of problems whose first solve isn't certain yet. Returns their ids.
+/// of problems whose first solve isn't certain yet. Returns their ids and
+/// problem labels.
 async fn settle_first_solves(
     client: &Client,
     store: &Store,
     teams: &[Team],
     filters: &GroupFilters,
     balloons: &mut Vec<Balloon>,
-) -> anyhow::Result<Vec<u32>> {
+) -> anyhow::Result<Vec<(u32, String)>> {
     let mut settled = store.first_solves().await.context("reading first solves")?;
     let mut held = Vec::new();
     if balloons
@@ -287,7 +306,7 @@ async fn settle_first_solves(
                 && waiting.contains(&b.problem_id)
                 && !excluded.contains(b.team_id.as_str());
             if hold {
-                held.push(b.id);
+                held.push((b.id, b.problem_label.clone()));
             }
             !hold
         });
@@ -298,7 +317,7 @@ async fn settle_first_solves(
     Ok(held)
 }
 
-async fn fetch(store: &Store) -> anyhow::Result<Option<Snapshot>> {
+async fn fetch(store: &Store) -> anyhow::Result<Option<(Snapshot, Vec<u32>)>> {
     let Some(client) = client(store).await? else {
         return Ok(None);
     };
@@ -324,16 +343,21 @@ async fn fetch(store: &Store) -> anyhow::Result<Option<Snapshot>> {
             .context("recording hidden balloons")?;
     }
     let held = settle_first_solves(&client, store, &teams, &filters, &mut balloons).await?;
+    let held_ids = held.iter().map(|(id, _)| *id).collect();
+    let mut held_problems: Vec<String> = held.into_iter().map(|(_, label)| label).collect();
+    held_problems.sort();
+    held_problems.dedup();
     let frozen = client
         .fetch_contest_state()
         .await
         .context("fetching contest state")?
         .is_frozen();
-    Ok(Some(Snapshot {
+    let snapshot = Snapshot {
         balloons,
-        held,
+        held_problems,
         frozen,
         status: DomjudgeStatus::Ok,
         ..Default::default()
-    }))
+    };
+    Ok(Some((snapshot, held_ids)))
 }

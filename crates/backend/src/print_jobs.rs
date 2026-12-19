@@ -5,6 +5,8 @@ use crate::clock::now;
 use crate::store::Store;
 use crate::tracker::Tracker;
 use anyhow::Context;
+use bode_core::print_job::code;
+use serde::Serialize;
 use serde_json::{Map, Value};
 
 /// What the webhook's caller knows about a print.
@@ -49,6 +51,21 @@ fn text(value: &Value) -> Option<String> {
 fn non_empty(s: &str) -> Option<String> {
     let s = s.trim();
     (!s.is_empty()).then(|| s.to_string())
+}
+
+/// The webhook's answer. cuproxy adds every field to its cover sheet data, and
+/// its template prints this one as a barcode. With print jobs turned off
+/// (`None`) the code is empty rather than missing: cuproxy keeps data per
+/// machine, so without it the cover would get that machine's previous code.
+pub fn answer(id: Option<u32>) -> Answer {
+    Answer {
+        print_job_id: id.map(code).unwrap_or_default(),
+    }
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Answer {
+    pub print_job_id: String,
 }
 
 /// Records the print job and publishes it. Returns its id, or `None` while

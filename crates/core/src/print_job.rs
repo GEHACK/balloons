@@ -15,10 +15,14 @@ pub struct PrintJob {
     pub done: bool,
 }
 
+/// What a cover sheet's barcode holds and the scan box reads: `P<id>`.
+pub fn code(id: u32) -> String {
+    format!("P{id}")
+}
+
 impl PrintJob {
-    /// What the cover sheet's barcode holds, and the scan box reads.
     pub fn code(&self) -> String {
-        format!("P{}", self.id)
+        code(self.id)
     }
 
     /// Who to bring it to: the team, else the machine.

@@ -32,7 +32,7 @@ async fn configure_unreachable(store: &Store) {
 #[tokio::test]
 async fn unconfigured_store_gives_unconfigured() {
     let (store, _dir) = fresh_store().await;
-    let snapshot = refresh(&store).await;
+    let (snapshot, _) = refresh(&store).await;
     assert_eq!(snapshot.status, DomjudgeStatus::Unconfigured);
     assert!(snapshot.balloons.is_empty());
 }
@@ -42,7 +42,7 @@ async fn unreachable_domjudge_gives_error() {
     let (store, _dir) = fresh_store().await;
     configure_unreachable(&store).await;
 
-    let snapshot = refresh(&store).await;
+    let (snapshot, _) = refresh(&store).await;
     assert!(
         matches!(snapshot.status, DomjudgeStatus::Error(_)),
         "expected an error, got {:?}",
@@ -103,6 +103,14 @@ async fn updates_start_with_the_current_snapshot() {
 
     let first = tracker.updates().next().await.unwrap();
     assert_eq!(first.status, DomjudgeStatus::Unconfigured);
+}
+
+#[tokio::test]
+async fn a_balloon_that_is_not_listed_is_not_queued_for_printing() {
+    let (store, _dir) = fresh_store().await;
+    let tracker = Tracker::new(store);
+
+    assert!(!tracker.start_printing(7));
 }
 
 #[tokio::test]
@@ -202,7 +210,7 @@ async fn fake_contest(
 async fn refresh_hides_filtered_balloons_and_records_them_as_seen() {
     let (store, _dir) = fake_contest(SOLVED, judgements(SOLVED_VERDICT)).await;
 
-    let snapshot = refresh(&store).await;
+    let (snapshot, _) = refresh(&store).await;
 
     assert_eq!(snapshot.status, DomjudgeStatus::Ok);
     let ids: Vec<u32> = snapshot.balloons.iter().map(|b| b.id).collect();
@@ -224,11 +232,12 @@ async fn refresh_holds_balloons_until_the_first_solve_is_certain() {
     // Team t3 submitted before t1 and isn't judged yet.
     let (store, _dir) = fake_contest(T1_AFTER_T3, judgements(SOLVED_VERDICT)).await;
 
-    let snapshot = refresh(&store).await;
+    let (snapshot, held) = refresh(&store).await;
 
     assert_eq!(snapshot.status, DomjudgeStatus::Ok);
     assert!(snapshot.balloons.is_empty());
-    assert_eq!(snapshot.held, [1]);
+    assert_eq!(held, [1]);
+    assert_eq!(snapshot.held_problems, ["A"]);
     assert!(store.first_solves().await.unwrap().is_empty());
     // The held balloon isn't recorded as seen, so it prints once released.
     assert_eq!(store.mark_seen(&[1, 2]).await.unwrap(), [1]);
@@ -246,9 +255,9 @@ async fn a_no_first_solve_team_is_never_held() {
         .unwrap();
 
     // t3 is still pending, but t1 can't be first anyway.
-    let snapshot = refresh(&store).await;
+    let (snapshot, held) = refresh(&store).await;
 
-    assert!(snapshot.held.is_empty());
+    assert!(held.is_empty());
     assert_eq!(snapshot.balloons.len(), 1);
     assert!(!snapshot.balloons[0].first_solve);
 }
@@ -257,13 +266,14 @@ async fn a_no_first_solve_team_is_never_held() {
 async fn a_released_first_solve_stays_with_its_team_after_a_rejudge() {
     let verdicts = judgements(SOLVED_VERDICT);
     let (store, _dir) = fake_contest(T1_AFTER_T3, verdicts.clone()).await;
-    assert_eq!(refresh(&store).await.held, [1]);
+    assert_eq!(refresh(&store).await.1, [1]);
 
     // t3's submission is judged wrong: t1 is certain.
     *verdicts.lock().unwrap() = r#"[{"submission_id":"s0","judgement_type_id":"WA"},
         {"submission_id":"s1","judgement_type_id":"AC"}]"#;
-    let released = refresh(&store).await;
-    assert!(released.held.is_empty());
+    let (released, held) = refresh(&store).await;
+    assert!(held.is_empty());
+    assert!(released.held_problems.is_empty());
     assert_eq!(released.balloons.len(), 1);
     assert!(released.balloons[0].first_solve);
     let stored = HashMap::from([("p".to_string(), "t1".to_string())]);
@@ -272,8 +282,8 @@ async fn a_released_first_solve_stays_with_its_team_after_a_rejudge() {
     // A rejudge makes t3's submission correct, and earlier than t1's.
     *verdicts.lock().unwrap() = r#"[{"submission_id":"s0","judgement_type_id":"AC"},
         {"submission_id":"s1","judgement_type_id":"AC"}]"#;
-    let rejudged = refresh(&store).await;
-    assert!(rejudged.held.is_empty());
+    let (rejudged, held) = refresh(&store).await;
+    assert!(held.is_empty());
     assert!(rejudged.balloons[0].first_solve);
     assert_eq!(store.first_solves().await.unwrap(), stored);
 }

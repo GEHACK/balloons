@@ -118,13 +118,9 @@ pub async fn printer_settings() -> Result<PrinterSettings, ServerFnError> {
 pub async fn set_printer_settings(settings: PrinterSettings) -> Result<(), ServerFnError> {
     let settings = settings.normalized();
     settings.validate().map_err(ServerFnError::new)?;
-    let current = store.printer_settings().await.map_err(server_error)?;
-    if settings.auto_print && !current.auto_print {
-        let ids: Vec<u32> = tracker.snapshot().balloons.iter().map(|b| b.id).collect();
-        store.mark_seen(&ids).await.map_err(server_error)?;
-    }
+    let ids: Vec<u32> = tracker.snapshot().balloons.iter().map(|b| b.id).collect();
     store
-        .set_printer_settings(&settings)
+        .set_printer_settings(&settings, &ids)
         .await
         .map_err(server_error)
 }
@@ -132,17 +128,17 @@ pub async fn set_printer_settings(settings: PrinterSettings) -> Result<(), Serve
 /// Whether tickets get a map, and its URL.
 #[get("/api/settings/map", store: Extension<Store>)]
 pub async fn map_settings() -> Result<(bool, MapUrl), ServerFnError> {
-    let enabled = store.map_enabled().await.map_err(server_error)?;
-    let url = store.map_url().await.map_err(server_error)?;
-    Ok((enabled, url))
+    store.map_settings().await.map_err(server_error)
 }
 
 #[post("/api/settings/map", store: Extension<Store>)]
 pub async fn set_map_settings(enabled: bool, url: MapUrl) -> Result<(), ServerFnError> {
     let url = url.normalized();
     url.validate().map_err(ServerFnError::new)?;
-    store.set_map_url(&url).await.map_err(server_error)?;
-    store.set_map_enabled(enabled).await.map_err(server_error)
+    store
+        .set_map_settings(enabled, &url)
+        .await
+        .map_err(server_error)
 }
 
 /// Empties the ticket and print job records, for a new contest.

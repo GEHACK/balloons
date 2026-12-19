@@ -41,6 +41,14 @@ fn a_submission_exactly_at_the_window_prints() {
 }
 
 #[test]
+fn a_delivered_balloon_never_prints() {
+    let now = 10_000.0;
+    let mut delivered = balloon(1, Some(now - 10.0));
+    delivered.done = true;
+    assert!(to_print(&[delivered.clone()], &[1], now, &HashSet::from([1])).is_empty());
+}
+
+#[test]
 fn a_held_balloon_prints_however_old() {
     let now = 10_000.0;
     let balloons = [balloon(1, Some(now - 600.0))];

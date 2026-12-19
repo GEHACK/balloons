@@ -62,8 +62,9 @@ async fn start() -> anyhow::Result<(Store, Arc<Tracker>, Arc<Printing>)> {
     let (follower, feed_store) = (Arc::clone(&tracker), store.clone());
     tokio::spawn(async move { event_feed::follow(&feed_store, &follower).await });
 
-    let printing = Arc::new(Printing::new(store.clone(), Arc::clone(&tracker)));
-    tokio::spawn(Arc::clone(&printing).run());
+    let (printing, queue) = Printing::new(store.clone(), Arc::clone(&tracker));
+    let printing = Arc::new(printing);
+    tokio::spawn(Arc::clone(&printing).run(queue));
 
     Ok((store, tracker, printing))
 }

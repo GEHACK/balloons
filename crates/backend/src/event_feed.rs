@@ -16,8 +16,7 @@ pub async fn follow(store: &Store, tracker: &Tracker) -> ! {
     let mut backoff = MIN_BACKOFF;
     loop {
         if let Ok(Some(config)) = store.domjudge_config().await
-            && let Ok(client) = Client::new(config.clone())
-            && let Ok(response) = client.open_event_feed().await
+            && let Ok(response) = Client::new(config.clone()).open_event_feed().await
         {
             backoff = MIN_BACKOFF;
             read(response, store, tracker, &config).await;

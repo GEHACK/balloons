@@ -11,9 +11,8 @@ You can add Dioxus to your `Cargo.toml` like this:
 dioxus = { version = "0.7.1" }
 
 [features]
-default = ["web", "webview", "server"]
+default = ["web"]
 web = ["dioxus/web"]
-webview = ["dioxus/desktop"]
 server = ["dioxus/server"]
 ```
 

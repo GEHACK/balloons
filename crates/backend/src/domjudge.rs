@@ -5,9 +5,12 @@ use bode_core::settings::DomjudgeConnection;
 use reqwest::Method;
 use serde::de::DeserializeOwned;
 use std::fmt;
+use std::sync::LazyLock;
 use std::time::Duration;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+/// For the lists that grow with the contest: every submission and judgement.
+const BULK_TIMEOUT: Duration = Duration::from_secs(20);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// The event feed sends a keep-alive every 10 seconds.
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
@@ -77,6 +80,17 @@ impl fmt::Debug for Config {
     }
 }
 
+/// One HTTP client for every [`Client`]: they are made on each refresh, and a
+/// shared one keeps its connections open. No total timeout here: it would cut
+/// off the event feed.
+static HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
+    reqwest::Client::builder()
+        .connect_timeout(CONNECT_TIMEOUT)
+        .read_timeout(READ_TIMEOUT)
+        .build()
+        .expect("a client with only timeouts builds")
+});
+
 pub struct Client {
     http: reqwest::Client,
     config: Config,
@@ -87,13 +101,11 @@ impl Client {
         &self.config
     }
 
-    // No total timeout here: it would cut off the event feed.
-    pub fn new(config: Config) -> Result<Self, reqwest::Error> {
-        let http = reqwest::Client::builder()
-            .connect_timeout(CONNECT_TIMEOUT)
-            .read_timeout(READ_TIMEOUT)
-            .build()?;
-        Ok(Client { http, config })
+    pub fn new(config: Config) -> Self {
+        Client {
+            http: HTTP.clone(),
+            config,
+        }
     }
 
     fn url(&self, path: &str) -> String {
@@ -111,9 +123,13 @@ impl Client {
             .basic_auth(&self.config.user, Some(&self.config.password))
     }
 
-    async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, reqwest::Error> {
+    async fn get<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        timeout: Duration,
+    ) -> Result<T, reqwest::Error> {
         self.request(Method::GET, path)
-            .timeout(REQUEST_TIMEOUT)
+            .timeout(timeout)
             .send()
             .await?
             .error_for_status()?
@@ -124,33 +140,33 @@ impl Client {
     pub async fn fetch_balloons(
         &self,
     ) -> Result<Vec<bode_core::domjudge::Balloon>, reqwest::Error> {
-        self.get("balloons").await
+        self.get("balloons", REQUEST_TIMEOUT).await
     }
 
     pub async fn fetch_teams(&self) -> Result<Vec<bode_core::domjudge::Team>, reqwest::Error> {
-        self.get("teams").await
+        self.get("teams", REQUEST_TIMEOUT).await
     }
 
     pub async fn fetch_submissions(
         &self,
     ) -> Result<Vec<bode_core::domjudge::Submission>, reqwest::Error> {
-        self.get("submissions").await
+        self.get("submissions", BULK_TIMEOUT).await
     }
 
     pub async fn fetch_judgements(
         &self,
     ) -> Result<Vec<bode_core::domjudge::Judgement>, reqwest::Error> {
-        self.get("judgements").await
+        self.get("judgements", BULK_TIMEOUT).await
     }
 
     pub async fn fetch_groups(&self) -> Result<Vec<bode_core::domjudge::Group>, reqwest::Error> {
-        self.get("groups").await
+        self.get("groups", REQUEST_TIMEOUT).await
     }
 
     pub async fn fetch_contest_state(
         &self,
     ) -> Result<bode_core::domjudge::ContestState, reqwest::Error> {
-        self.get("state").await
+        self.get("state", REQUEST_TIMEOUT).await
     }
 
     /// `/undone` is on DOMjudge `main`, but missing from older `bleeding` images.

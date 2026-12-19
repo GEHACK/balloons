@@ -27,11 +27,13 @@ jobs:
       - uses: cargo-bins/cargo-binstall@v1.29.0
       # Must match the dioxus version in Cargo.lock.
       - run: cargo binstall -y --locked dioxus-cli@0.7.10
-      - name: Bundle
+      - name: Test and bundle
         run: |
           # sqlx checks its queries at compile time against a database with the schema.
           for m in crates/backend/migrations/*.sql; do sqlite3 "$RUNNER_TEMP/schema.db" < "$m"; done
           export DATABASE_URL="sqlite://$RUNNER_TEMP/schema.db"
+          # A failing test stops the push before an image is published.
+          cargo test --workspace
           cd crates/app && dx bundle --web --release --out-dir "$RUNNER_TEMP/bundle"
 
       - uses: docker/setup-buildx-action@v3

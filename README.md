@@ -1,6 +1,6 @@
 # Bode
 
-Bode (Dutch for *messenger*) delivers balloons and print jobs at the GEHACK programming contest. It replaces DOMjudge's built-in balloon tool with what that tool lacks: a **first-solve** highlight, **printed tickets** with a QR code a runner scans to mark the balloon delivered, and tracking of team **print jobs** that go through cuproxy.
+Bode (Dutch for *messenger*) delivers balloons and print jobs at the GEHACK programming contest. It replaces DOMjudge's built-in balloon tool with what that tool lacks: a **first-solve** highlight, **printed tickets** with a barcode a runner scans to mark the balloon delivered, and tracking of team **print jobs** that go through cuproxy.
 
 ## Status
 
@@ -83,7 +83,7 @@ cuproxy keeps cover data per machine. If Bode doesn't answer, the cover prints t
 
 Bode flags the first solve of each problem: the earliest correct submission of a team that counts. Teams in a hidden or "no first solve" group don't count.
 
-A team can submit first but be judged later, so the first balloon to show up isn't always the first solve ([DOMjudge#2810](https://github.com/DOMjudge/domjudge/issues/2810), which DOMjudge removed its first-to-solve for rather than fix). Bode therefore waits. While a counting submission for a problem is still without a final verdict and earlier than every counting correct one, all undelivered balloons of that problem from counting teams are held: they stay out of the list, so they can't be printed or scanned. When nothing earlier is pending, the first solve is certain: it's stored in SQLite, flagged, and the held balloons appear together. A balloon released after the five-minute window still prints automatically, because it is a new solve that was only held. Bode remembers which balloons it held until it restarts.
+A team can submit first but be judged later, so the first balloon to show up isn't always the first solve ([DOMjudge#2810](https://github.com/DOMjudge/domjudge/issues/2810), which DOMjudge removed its first-to-solve for rather than fix). Bode therefore waits. While a counting submission for a problem is still without a final verdict and earlier than every counting correct one, all undelivered balloons of that problem from counting teams are held: they stay out of the list, so they can't be printed or scanned, and a banner on the balloon page names those problems. When nothing earlier is pending, the first solve is certain: it's stored in SQLite, flagged, and the held balloons appear together. A balloon released after the five-minute window still prints automatically, because it is a new solve that was only held. Bode remembers which balloons it held until it restarts.
 
 A stored first solve never moves, not even after a rejudge. It's forgotten with "new contest", when the group filters change and when the server or contest id changes. A judging that fails without a verdict keeps its problem held until it's judged.
 
@@ -110,7 +110,7 @@ The DOMjudge connection, group filters, printer, ticket map and print jobs are s
 
 ## Running
 
-Bode ships as a Docker image, holding the server and the web app it serves. CI (`.github/workflows/image.yml`) builds it for amd64 on every push to `main` and `rust-rewrite` and publishes it as `ghcr.io/gehack/bode`, tagged with the branch, the commit (`sha-<short>`) and, for `main`, `latest`:
+Bode ships as a Docker image, holding the server and the web app it serves. CI (`.github/workflows/image.yml`) runs the tests, then builds it for amd64 on every push to `main` and `rust-rewrite` and publishes it as `ghcr.io/gehack/bode`, tagged with the branch, the commit (`sha-<short>`) and, for `main`, `latest`:
 
 ```sh
 docker run -d -p 127.0.0.1:8090:8080 -v bode:/data -e TZ=Europe/Amsterdam ghcr.io/gehack/bode:rust-rewrite

@@ -51,20 +51,25 @@ async fn changing_config() {
 }
 
 #[tokio::test]
-async fn fresh_store_has_no_map_url() {
+async fn maps_start_on_without_a_url_and_round_trip() {
     let (store, _dir) = fresh_store().await;
-    assert_eq!(store.map_url().await.unwrap(), MapUrl::default());
-}
+    assert_eq!(
+        store.map_settings().await.unwrap(),
+        (true, MapUrl::default())
+    );
 
-#[tokio::test]
-async fn changing_the_map_url() {
-    let (store, _dir) = fresh_store().await;
     let url = MapUrl("https://maps.example/{team_id}.png".to_string());
-    store.set_map_url(&url).await.unwrap();
-    assert_eq!(store.map_url().await.unwrap(), url);
+    store.set_map_settings(false, &url).await.unwrap();
+    assert_eq!(store.map_settings().await.unwrap(), (false, url));
 
-    store.set_map_url(&MapUrl::default()).await.unwrap();
-    assert_eq!(store.map_url().await.unwrap(), MapUrl::default());
+    store
+        .set_map_settings(true, &MapUrl::default())
+        .await
+        .unwrap();
+    assert_eq!(
+        store.map_settings().await.unwrap(),
+        (true, MapUrl::default())
+    );
 }
 
 fn groups(ids: &[&str]) -> HashSet<String> {
@@ -124,8 +129,27 @@ async fn printer_settings_start_off_and_round_trip() {
         width_dots: 384,
         auto_print: true,
     };
-    store.set_printer_settings(&settings).await.unwrap();
+    store.set_printer_settings(&settings, &[]).await.unwrap();
     assert_eq!(store.printer_settings().await.unwrap(), settings);
+}
+
+#[tokio::test]
+async fn turning_auto_print_on_marks_the_shown_balloons_as_seen() {
+    let (store, _dir) = fresh_store().await;
+    let off = PrinterSettings::default();
+    let on = PrinterSettings {
+        auto_print: true,
+        ..off.clone()
+    };
+    store.set_printer_settings(&off, &[1]).await.unwrap();
+    assert_eq!(store.mark_seen(&[1]).await.unwrap(), vec![1]);
+
+    store.set_printer_settings(&on, &[2]).await.unwrap();
+    assert_eq!(store.mark_seen(&[2, 3]).await.unwrap(), vec![3]);
+
+    // Saving while it is already on leaves new balloons alone.
+    store.set_printer_settings(&on, &[4]).await.unwrap();
+    assert_eq!(store.mark_seen(&[4]).await.unwrap(), vec![4]);
 }
 
 #[tokio::test]
@@ -163,15 +187,6 @@ async fn tickets_record_prints_and_failures() {
         store.tickets().await.unwrap()[&1],
         Ticket::Printed("15:10".to_string())
     );
-}
-
-#[tokio::test]
-async fn map_switch_starts_on_and_round_trips() {
-    let (store, _dir) = fresh_store().await;
-    assert!(store.map_enabled().await.unwrap());
-
-    store.set_map_enabled(false).await.unwrap();
-    assert!(!store.map_enabled().await.unwrap());
 }
 
 #[tokio::test]

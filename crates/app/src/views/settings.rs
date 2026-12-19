@@ -28,48 +28,28 @@ pub fn Settings() -> Element {
                 Some(Ok(current)) => rsx! {
                     DomjudgeForm { current, connection_saved }
                 },
-                Some(Err(e)) => {
-                    let message = api::error_message(&e);
-                    rsx! {
-                        p { class: "text-bad-fg", "Can't load the settings: {message}" }
-                    }
-                }
+                Some(Err(e)) => load_error("settings", &e),
                 None => rsx! {},
             }
             match filters() {
                 Some(Ok(current)) => rsx! {
                     GroupFiltersForm { current, connection_saved }
                 },
-                Some(Err(e)) => {
-                    let message = api::error_message(&e);
-                    rsx! {
-                        p { class: "text-bad-fg", "Can't load the group filters: {message}" }
-                    }
-                }
+                Some(Err(e)) => load_error("group filters", &e),
                 None => rsx! {},
             }
             match printer() {
                 Some(Ok(current)) => rsx! {
                     PrinterForm { current }
                 },
-                Some(Err(e)) => {
-                    let message = api::error_message(&e);
-                    rsx! {
-                        p { class: "text-bad-fg", "Can't load the printer settings: {message}" }
-                    }
-                }
+                Some(Err(e)) => load_error("printer settings", &e),
                 None => rsx! {},
             }
             match map() {
                 Some(Ok((enabled, url))) => rsx! {
                     MapForm { enabled, url }
                 },
-                Some(Err(e)) => {
-                    let message = api::error_message(&e);
-                    rsx! {
-                        p { class: "text-bad-fg", "Can't load the map setting: {message}" }
-                    }
-                }
+                Some(Err(e)) => load_error("map setting", &e),
                 None => rsx! {},
             }
             NewContest {}
@@ -77,13 +57,32 @@ pub fn Settings() -> Element {
                 Some(Ok(enabled)) => rsx! {
                     PrintJobsForm { enabled }
                 },
-                Some(Err(e)) => {
-                    let message = api::error_message(&e);
-                    rsx! {
-                        p { class: "text-bad-fg", "Can't load the print job settings: {message}" }
-                    }
-                }
+                Some(Err(e)) => load_error("print job settings", &e),
                 None => rsx! {},
+            }
+        }
+    }
+}
+
+fn load_error(what: &str, e: &ServerFnError) -> Element {
+    let message = api::error_message(e);
+    rsx! {
+        p { class: "text-bad-fg", "Can't load the {what}: {message}" }
+    }
+}
+
+/// The Save button of a settings form.
+#[component]
+fn SaveButton(saving: bool) -> Element {
+    rsx! {
+        button {
+            class: ui::BUTTON_SAVE,
+            r#type: "submit",
+            disabled: saving,
+            if saving {
+                "Saving…"
+            } else {
+                "Save"
             }
         }
     }
@@ -170,16 +169,7 @@ fn DomjudgeForm(current: Option<DomjudgeConnection>, mut connection_saved: Signa
                     oninput: move |e| contest_id.set(e.value()),
                 }
             }
-            button {
-                class: ui::BUTTON_SAVE,
-                r#type: "submit",
-                disabled: saving(),
-                if saving() {
-                    "Saving…"
-                } else {
-                    "Save"
-                }
-            }
+            SaveButton { saving: saving() }
         }
     }
 }
@@ -262,16 +252,7 @@ fn PrinterForm(current: PrinterSettings) -> Element {
             p { class: "text-sm text-muted",
                 "Balloons already in the list when you turn this on are not printed; use Print on their card."
             }
-            button {
-                class: ui::BUTTON_SAVE,
-                r#type: "submit",
-                disabled: saving(),
-                if saving() {
-                    "Saving…"
-                } else {
-                    "Save"
-                }
-            }
+            SaveButton { saving: saving() }
         }
     }
 }
@@ -309,16 +290,7 @@ fn PrintJobsForm(enabled: bool) -> Element {
                 "their cover sheets get no barcode, and the print job list is hidden. Jobs registered "
                 "earlier come back when you turn it on again."
             }
-            button {
-                class: ui::BUTTON_SAVE,
-                r#type: "submit",
-                disabled: saving(),
-                if saving() {
-                    "Saving…"
-                } else {
-                    "Save"
-                }
-            }
+            SaveButton { saving: saving() }
         }
     }
 }
@@ -433,23 +405,14 @@ fn GroupFiltersForm(current: GroupFilters, connection_saved: Signal<u32>) -> Ele
             }
             PickerField {
                 label: "No first solve",
-                hint: "Their solves never count as first solve, e.g. observers. First solve isn't shown yet.",
+                hint: "Their solves never count as first solve, e.g. observers.",
                 GroupPicker {
                     label: "No first solve",
                     selected: no_first_solve,
                     groups: list,
                 }
             }
-            button {
-                class: ui::BUTTON_SAVE,
-                r#type: "submit",
-                disabled: saving(),
-                if saving() {
-                    "Saving…"
-                } else {
-                    "Save"
-                }
-            }
+            SaveButton { saving: saving() }
         }
     }
 }
@@ -512,16 +475,7 @@ fn MapForm(enabled: bool, url: MapUrl) -> Element {
                     oninput: move |e| url.set(e.value()),
                 }
             }
-            button {
-                class: ui::BUTTON_SAVE,
-                r#type: "submit",
-                disabled: saving(),
-                if saving() {
-                    "Saving…"
-                } else {
-                    "Save"
-                }
-            }
+            SaveButton { saving: saving() }
         }
     }
 }
