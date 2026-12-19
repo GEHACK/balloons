@@ -254,8 +254,9 @@ async fn settle_first_solves(
             .fetch_judgements()
             .await
             .context("fetching judgements")?;
-        let standings = first_solves(&submissions, &judgements, &excluded_teams(teams, filters))
-            .context("finding first solves")?;
+        let excluded = excluded_teams(teams, filters);
+        let standings =
+            first_solves(&submissions, &judgements, &excluded).context("finding first solves")?;
         let mut waiting = HashSet::new();
         for (problem, standing) in standings {
             // A settled first solve never moves, not even after a rejudge.
@@ -275,9 +276,12 @@ async fn settle_first_solves(
                 }
             }
         }
-        // A delivered balloon is never held.
+        // A delivered balloon is never held, nor one of a team that can't be
+        // the first solve.
         balloons.retain(|b| {
-            let hold = !b.done && waiting.contains(&b.problem_id);
+            let hold = !b.done
+                && waiting.contains(&b.problem_id)
+                && !excluded.contains(b.team_id.as_str());
             if hold {
                 held.push(b.id);
             }

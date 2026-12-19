@@ -235,6 +235,25 @@ async fn refresh_holds_balloons_until_the_first_solve_is_certain() {
 }
 
 #[tokio::test]
+async fn a_no_first_solve_team_is_never_held() {
+    let (store, _dir) = fake_contest(T1_AFTER_T3, judgements(SOLVED_VERDICT)).await;
+    store
+        .set_group_filters(&GroupFilters {
+            hidden: HashSet::from(["jury".to_string()]),
+            no_first_solve: HashSet::from(["part".to_string()]),
+        })
+        .await
+        .unwrap();
+
+    // t3 is still pending, but t1 can't be first anyway.
+    let snapshot = refresh(&store).await;
+
+    assert!(snapshot.held.is_empty());
+    assert_eq!(snapshot.balloons.len(), 1);
+    assert!(!snapshot.balloons[0].first_solve);
+}
+
+#[tokio::test]
 async fn a_released_first_solve_stays_with_its_team_after_a_rejudge() {
     let verdicts = judgements(SOLVED_VERDICT);
     let (store, _dir) = fake_contest(T1_AFTER_T3, verdicts.clone()).await;
