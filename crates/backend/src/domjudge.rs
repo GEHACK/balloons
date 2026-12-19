@@ -50,6 +50,11 @@ impl Config {
         })
     }
 
+    /// Whether both point at the same contest, wherever the user or password differ.
+    pub fn same_contest(&self, other: &Config) -> bool {
+        (&self.base_url, &self.contest_id) == (&other.base_url, &other.contest_id)
+    }
+
     /// What the settings page may see: everything except the password.
     pub fn connection(&self) -> DomjudgeConnection {
         DomjudgeConnection {
@@ -78,6 +83,10 @@ pub struct Client {
 }
 
 impl Client {
+    pub fn config(&self) -> &Config {
+        &self.config
+    }
+
     // No total timeout here: it would cut off the event feed.
     pub fn new(config: Config) -> Result<Self, reqwest::Error> {
         let http = reqwest::Client::builder()
