@@ -49,6 +49,18 @@ fn a_delivered_balloon_never_prints() {
 }
 
 #[test]
+fn a_first_solve_prints_however_old() {
+    let now = 10_000.0;
+    let mut first = balloon(1, Some(now - 600.0));
+    first.first_solve = true;
+    let later = balloon(2, Some(now - 600.0));
+    assert_eq!(
+        to_print(&[first, later], &[1, 2], now, &HashSet::new()),
+        [1]
+    );
+}
+
+#[test]
 fn a_held_balloon_prints_however_old() {
     let now = 10_000.0;
     let balloons = [balloon(1, Some(now - 600.0))];

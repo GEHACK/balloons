@@ -190,15 +190,20 @@ impl Printing {
 
 /// The balloons to print automatically: the undelivered `new` ones (not seen
 /// before) that were submitted within `AUTO_PRINT_WINDOW` of `now`, or were
-/// `held` for their problem's first solve, however long ago. A delivered
-/// balloon never needs a ticket, e.g. one handed out while Bode was down.
+/// `held` for their problem's first solve, or are that first solve, however
+/// long ago: judging that takes long is how a hold comes about, and the first
+/// solve is the one whose judging held the rest. At most one per problem.
+/// A delivered balloon never needs a ticket, e.g. one handed out while Bode
+/// was down.
 pub fn to_print(balloons: &[Balloon], new: &[u32], now: f64, held: &HashSet<u32>) -> Vec<u32> {
     balloons
         .iter()
         .filter(|b| {
             !b.done
                 && new.contains(&b.id)
-                && (held.contains(&b.id) || b.submitted_within(now, AUTO_PRINT_WINDOW))
+                && (held.contains(&b.id)
+                    || b.first_solve
+                    || b.submitted_within(now, AUTO_PRINT_WINDOW))
         })
         .map(|b| b.id)
         .collect()
