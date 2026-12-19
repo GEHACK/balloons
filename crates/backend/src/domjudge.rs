@@ -32,7 +32,15 @@ impl Config {
         connection.validate().map_err(anyhow::Error::msg)?;
         let password = match password.filter(|p| !p.is_empty()) {
             Some(new) => new,
-            None => current.context("The password is empty.")?.password.clone(),
+            None => {
+                let current = current.context("The password is empty.")?;
+                // Else the stored password would go to whatever URL or user was typed.
+                anyhow::ensure!(
+                    current.base_url == connection.base_url && current.user == connection.user,
+                    "Enter the password again when you change the URL or username."
+                );
+                current.password.clone()
+            }
         };
         Ok(Config {
             base_url: connection.base_url,
@@ -112,6 +120,18 @@ impl Client {
 
     pub async fn fetch_teams(&self) -> Result<Vec<bode_core::domjudge::Team>, reqwest::Error> {
         self.get("teams").await
+    }
+
+    pub async fn fetch_submissions(
+        &self,
+    ) -> Result<Vec<bode_core::domjudge::Submission>, reqwest::Error> {
+        self.get("submissions").await
+    }
+
+    pub async fn fetch_judgements(
+        &self,
+    ) -> Result<Vec<bode_core::domjudge::Judgement>, reqwest::Error> {
+        self.get("judgements").await
     }
 
     pub async fn fetch_groups(&self) -> Result<Vec<bode_core::domjudge::Group>, reqwest::Error> {

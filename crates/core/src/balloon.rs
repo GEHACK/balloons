@@ -9,6 +9,8 @@ use std::hash::Hash;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Balloon {
     pub id: u32,
+    /// DOMjudge's external problem id.
+    pub problem_id: String,
     pub problem_label: String,
     pub problem_rgb: String,
     pub team_id: String,
@@ -16,7 +18,8 @@ pub struct Balloon {
     pub team_name: String,
     pub location: Option<String>,
     pub done: bool,
-    /// Always `false` for now, see "First-solve race" in the README.
+    /// The earliest correct submission of this problem that counts. Set by the
+    /// server once that is certain.
     pub first_solve: bool,
     pub ticket: Ticket,
     /// When the solving submission was submitted, in unix seconds. `None` if
@@ -82,13 +85,14 @@ fn is_hidden(
 fn to_balloon(balloon: domjudge::Balloon) -> Balloon {
     Balloon {
         id: balloon.balloon_id,
+        problem_id: balloon.contest_problem.id,
         problem_label: balloon.contest_problem.label,
         problem_rgb: balloon.contest_problem.rgb,
         team_id: balloon.team_id,
         team_name: strip_label(&balloon.team).to_string(),
         location: balloon.location,
         done: balloon.done,
-        first_solve: first_solve(),
+        first_solve: false,
         ticket: Ticket::NotPrinted,
         submitted_at: balloon.time.parse().ok(),
     }
@@ -103,8 +107,4 @@ fn strip_label(team: &str) -> &str {
 
 fn any_in<T: Hash + Eq>(items: &[T], set: &HashSet<T>) -> bool {
     items.iter().any(|item| set.contains(item))
-}
-
-fn first_solve() -> bool {
-    false
 }

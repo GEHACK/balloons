@@ -174,6 +174,29 @@ async fn map_switch_starts_on_and_round_trips() {
 }
 
 #[tokio::test]
+async fn a_first_solve_never_moves_and_is_forgotten_with_the_contest_or_filters() {
+    let (store, _dir) = fresh_store().await;
+    store.record_first_solve("p", "t1").await.unwrap();
+    store.record_first_solve("p", "t2").await.unwrap();
+    let expected = std::collections::HashMap::from([("p".to_string(), "t1".to_string())]);
+    assert_eq!(store.first_solves().await.unwrap(), expected);
+
+    store.clear_contest().await.unwrap();
+    assert!(store.first_solves().await.unwrap().is_empty());
+
+    store.record_first_solve("p", "t1").await.unwrap();
+    store
+        .set_group_filters(&GroupFilters::default())
+        .await
+        .unwrap();
+    assert!(store.first_solves().await.unwrap().is_empty());
+
+    store.record_first_solve("p", "t1").await.unwrap();
+    store.set_domjudge_config(&sample_config()).await.unwrap();
+    assert!(store.first_solves().await.unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn clear_contest_forgets_tickets_and_print_jobs_but_not_job_ids() {
     let (store, _dir) = fresh_store().await;
     store.mark_seen(&[1, 2]).await.unwrap();

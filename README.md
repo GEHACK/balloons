@@ -20,7 +20,7 @@ A Cargo workspace:
 
 A ticket can show where the team sits. Bode doesn't know a seating service: the settings take a map image URL with placeholders, `{team_id}` (DOMjudge's team id) and `{location}`, such as `https://loom.gehack.nl/api/map-image?team_id={team_id}`, and the image that URL returns (PNG, JPEG or SVG) goes on the ticket. Each map is fetched once and kept until Bode restarts. If the URL fails, takes over three seconds or returns no image, the ticket prints without a map. With the "Print a map on tickets" switch off, or without a URL (the default), tickets have no map; turning the switch off keeps the URL.
 
-Automatic printing prints a ticket for a balloon Bode hasn't seen before, but only if its submission is at most five minutes old. A balloon can show up late without being a new solve: a DOMjudge setting changed (post-freeze balloons), another contest was configured, or a hidden group was shown again. Those, and solves whose judging took longer than five minutes, wait for Print on their card. The check compares DOMjudge's submit time with the Bode server's clock, so both need the right time (NTP).
+Automatic printing prints a ticket for a balloon Bode hasn't seen before, but only if its submission is at most five minutes old. A balloon can show up late without being a new solve: a DOMjudge setting changed (post-freeze balloons), another contest was configured, or a hidden group was shown again. Those, and solves whose judging took longer than five minutes, wait for Print on their card. Balloons held for the first solve (see below) are the exception: they print when released. The check compares DOMjudge's submit time with the Bode server's clock, so both need the right time (NTP).
 
 ## Development
 
@@ -79,33 +79,21 @@ info;GET;https://loom…/api/team-info/{{requesting_ip}}&&printjob;POST;http://1
 
 cuproxy keeps cover data per machine. If Bode doesn't answer, the cover prints that machine's previous code, and the new job is missing from Bode: deliver it by hand.
 
-## Open problems
+## First solve
 
-### First-solve race
+Bode flags the first solve of each problem: the earliest correct submission of a team that counts. Teams in a hidden or "no first solve" group don't count.
 
-A team can submit first but be judged later. If team A submits at 10:00:00 and team B at 10:00:05, but B's judgement arrives first, Bode only sees B's balloon and flags it first-solve. When A's balloon appears with an earlier time, the flag moves to A, but B's ticket may already be printed and the balloon on its way.
+A team can submit first but be judged later, so the first balloon to show up isn't always the first solve ([DOMjudge#2810](https://github.com/DOMjudge/domjudge/issues/2810), which DOMjudge removed its first-to-solve for rather than fix). Bode therefore waits. While a counting submission for a problem is still without a final verdict and earlier than every counting correct one, all undelivered balloons of that problem are held: they stay out of the list, so they can't be printed or scanned. When nothing earlier is pending, the first solve is certain: it's stored in SQLite, flagged, and the held balloons appear together. A balloon released after the five-minute window still prints automatically, because it is a new solve that was only held. Bode remembers which balloons it held until it restarts.
 
-DOMjudge has the same bug ([DOMjudge#2810](https://github.com/DOMjudge/domjudge/issues/2810)): it creates a balloon as soon as a submission is judged correct, so a fast later submission beat a slow earlier one to "first to solve". The maintainers called a correct fix non-trivial and removed first-to-solve from their balloon page (2025) rather than fix it, which is part of why Bode computes it itself.
+A stored first solve never moves, not even after a rejudge. It's forgotten with "new contest", when the group filters change and when the connection is saved. A judging that fails without a verdict keeps its problem held until it's judged.
 
-Ideas, nothing decided:
-
-- Hold the first-solve flag (and the ticket) until no submission for that problem with an earlier submit time is still pending, e.g. by checking DOMjudge's judging queue (`/submissions` without a final judgement). This is also the fix proposed in the DOMjudge issue.
-- Also covers rejudges, which can change verdicts after the fact.
-- A balloon's `time` is the submission's submit time (DOMjudge `BalloonService`, checked on main in Nov 2026), so ordering by `time` is right once every earlier submission is judged. The open question is only how to know none are still pending.
-
-Where the pending submissions could come from:
-
-- **REST, in the refresh:** fetch `/submissions` and `/judgements`; a submission without a final judgement is pending. Self-healing like the rest of the refresh, but `/submissions` grows over the contest (check `/api/doc` for a filter). Only problems whose first solve isn't settled yet need checking.
-- **The event-feed as data:** maintain the pending set from `submissions` and `judgements` events. Fast and cheap, but a missed event leaves a submission pending forever.
-- **Hybrid:** the feed for speed, an occasional REST check to correct it.
-
-Either way, the tracker's design stays: the refresh is the source of truth, and the event-feed task only gains a second job.
+Each refresh, for a problem without a stored first solve, Bode reads `/submissions` and `/judgements`. The contest's account therefore needs the API reader (or jury) role, not only balloon access: with less, the refresh fails like any DOMjudge error. The correct verdict is assumed to be `AC`.
 
 ## Should-haves
 
 Not needed for a first contest, but wanted:
 
-- **Connection self-test** on the settings page. Saving now only checks the form, so a wrong password or contest id shows up later as an error on the balloons page. The test would report, check by check: DOMjudge reachable, credentials accepted, the user has balloon access, the contest exists, and the version has `/undone`.
+- **Connection self-test** on the settings page. Saving now only checks the form, so a wrong password or contest id shows up later as an error on the balloons page. The test would report, check by check: DOMjudge reachable, credentials accepted, the user has balloon and API reader access, the contest exists, and the version has `/undone`.
 - **Contest id.** It's typed by hand now. DOMjudge may pick the active contest itself when none is given; look into whether Bode can rely on that, or offer `/contests` as a choice.
 - **Print-job tickets.** A setting to also print a ticket for team print jobs, once those come in through cuproxy.
 - **A printer per station**, instead of one for the whole server.

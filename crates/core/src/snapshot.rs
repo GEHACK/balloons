@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Snapshot {
     pub balloons: Vec<Balloon>,
+    /// Balloons left out because their problem's first solve isn't certain yet.
+    pub held: Vec<u32>,
     /// `None` while print jobs are turned off.
     pub print_jobs: Option<Vec<PrintJob>>,
     pub frozen: bool,
