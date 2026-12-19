@@ -2,7 +2,7 @@ name: Docker image
 
 on:
   push:
-    branches: [main, rust-rewrite]
+    branches: [main]
   workflow_dispatch:
 
 # A newer push makes an older image pointless.
@@ -32,8 +32,10 @@ jobs:
           # sqlx checks its queries at compile time against a database with the schema.
           for m in crates/backend/migrations/*.sql; do sqlite3 "$RUNNER_TEMP/schema.db" < "$m"; done
           export DATABASE_URL="sqlite://$RUNNER_TEMP/schema.db"
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
           # A failing test stops the push before an image is published.
-          cargo test --workspace
+          cargo test --workspace --locked
           cd crates/app && dx bundle --web --release --out-dir "$RUNNER_TEMP/bundle"
 
       - uses: docker/setup-buildx-action@v3
