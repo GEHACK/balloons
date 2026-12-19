@@ -92,7 +92,7 @@ fn SaveButton(saving: bool) -> Element {
 #[component]
 fn DomjudgeForm(current: Option<DomjudgeConnection>, mut connection_saved: Signal<u32>) -> Element {
     let toasts = use_toasts();
-    let configured = current.is_some();
+    let mut configured = use_signal(|| current.is_some());
     let initial = current.unwrap_or_default();
     let mut base_url = use_signal(|| initial.base_url.clone());
     let mut user = use_signal(|| initial.user.clone());
@@ -118,6 +118,7 @@ fn DomjudgeForm(current: Option<DomjudgeConnection>, mut connection_saved: Signa
             Ok(()) => {
                 password.set(String::new());
                 connection_saved += 1;
+                configured.set(true);
                 toasts.info("DOMjudge connection saved.");
             }
             Err(e) => {
@@ -150,13 +151,13 @@ fn DomjudgeForm(current: Option<DomjudgeConnection>, mut connection_saved: Signa
             }
             Field {
                 label: "Password",
-                hint: if configured { "Leave empty to keep the current password." },
+                hint: if configured() { "Leave empty to keep the current password." },
                 input {
                     class: ui::INPUT,
                     r#type: "password",
                     value: "{password}",
                     autocomplete: "new-password",
-                    placeholder: if configured { "unchanged" } else { "required" },
+                    placeholder: if configured() { "unchanged" } else { "required" },
                     oninput: move |e| password.set(e.value()),
                 }
             }
