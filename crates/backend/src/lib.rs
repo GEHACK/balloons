@@ -2,6 +2,7 @@
 //! tracker that combines them into snapshots.
 
 pub mod clock;
+pub mod csrf;
 pub mod domjudge;
 pub mod event_feed;
 pub mod first_solve;

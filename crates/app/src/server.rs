@@ -3,9 +3,16 @@
 
 use crate::webhook;
 use anyhow::Context;
-use bode_backend::{event_feed, printing::Printing, store::Store, tracker::Tracker};
+use bode_backend::{csrf, event_feed, printing::Printing, store::Store, tracker::Tracker};
 use dioxus::prelude::*;
-use dioxus::server::axum::{Extension, routing::post};
+use dioxus::server::axum::{
+    Extension,
+    extract::Request,
+    http::{HeaderMap, StatusCode, header},
+    middleware::{Next, from_fn},
+    response::{IntoResponse, Response},
+    routing::post,
+};
 use std::sync::Arc;
 
 pub fn run(app: fn() -> Element) -> anyhow::Result<()> {
@@ -23,9 +30,24 @@ pub fn run(app: fn() -> Element) -> anyhow::Result<()> {
                 .route(webhook::PATH, post(webhook::register))
                 .layer(Extension(store))
                 .layer(Extension(tracker))
-                .layer(Extension(printing)))
+                .layer(Extension(printing))
+                .layer(from_fn(refuse_cross_site)))
         }
     })
+}
+
+async fn refuse_cross_site(request: Request, next: Next) -> Response {
+    let headers: &HeaderMap = request.headers();
+    let text = |name| headers.get(name).and_then(|v| v.to_str().ok());
+    if csrf::is_cross_site_write(
+        request.method().is_safe(),
+        text(header::ORIGIN),
+        text(header::HOST),
+        text(header::CONTENT_TYPE),
+    ) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    next.run(request).await
 }
 
 async fn start() -> anyhow::Result<(Store, Arc<Tracker>, Arc<Printing>)> {

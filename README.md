@@ -68,7 +68,7 @@ Bode tracks team prints through a webhook, `POST /api/print-jobs`. It's made for
 
 - **Request:** a flat JSON object. Bode reads the team from `name` and the machine from `requesting_ip`, falling back to the first address in `X-Forwarded-For`. Every field is optional and other fields are ignored. An invalid body still registers a job, without a team name: a print is happening either way.
 - **Answer:** `{"print_job_id": "P<id>"}`. cuproxy adds the fields of the answer to its cover data, and the cover template prints this one as a barcode. Scanning it marks the job delivered.
-- **No authentication**, like the rest of Bode: it only runs on the admin network.
+- **No authentication**, like the rest of Bode: it only runs on the admin network. Bode does refuse writes that another website sends through an admin's browser, so a page the admin visits can't change settings or wipe the contest.
 - **Can be turned off** in the settings (on by default). Bode then registers nothing and answers with an empty code, so the cover gets no barcode rather than the machine's previous one, and the print job list is hidden. Jobs registered earlier come back when it's turned on again.
 
 On the contest, cuproxy gets Bode as its own `&&` group in `WEBHOOKS_TO_CALL`, not chained after loom's `info` with `|`: cuproxy drops the rest of a chain when a hook fails, and `info` fails for machines without a seated team:
