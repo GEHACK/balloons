@@ -4,7 +4,7 @@ Bode (Dutch for *messenger*) delivers balloons and print jobs at the GEHACK prog
 
 ## Status
 
-Rust rewrite in progress. The previous Go server and TypeScript frontend, named *balloons*, live on `main`. Its README (`git show main:README.md`) documents the behaviour to preserve and the integration lessons learned on contest hardware (DOMjudge, cuproxy, ESC/POS printers).
+Bode replaces *balloons*, the Go server and TypeScript frontend, whose last version is tagged `go-final`. Its README (`git show go-final:README.md`) documents the behaviour Bode preserves and the integration lessons learned on contest hardware (DOMjudge, cuproxy, ESC/POS printers).
 
 ## Layout
 
@@ -24,7 +24,7 @@ Automatic printing prints a ticket for a balloon Bode hasn't seen before, but on
 
 ## Development
 
-The Nix flake provides the dev shell. With direnv, `direnv allow` once and it loads automatically. Install `dx` (the Dioxus CLI) with Cargo rather than from nixpkgs: the nixpkgs build pins a `wasm-bindgen` that has to match the project's exactly.
+The Nix flake provides the dev shell. With direnv, `direnv allow` once and it loads automatically. The dev shell builds `target/schema.db` from the migrations and points `DATABASE_URL` at it: sqlx checks queries at compile time against it. Outside the dev shell, set `DATABASE_URL` yourself. Install `dx` (the Dioxus CLI) with Cargo rather than from nixpkgs: the nixpkgs build pins a `wasm-bindgen` that has to match the project's exactly.
 
 ```sh
 cd crates/app && dx serve   # run the app with hot reload
@@ -40,7 +40,7 @@ just dj-restart             # restart the contest from now, without submissions
 just dj-down                # stop it (just dj-reset also wipes its database)
 ```
 
-It serves http://localhost:12345 with DOMjudge's demo contest (`demo`), problems `hello`, `fltcmp` and `boolfind`, and team `exteam`. It runs DOMjudge's `bleeding` images (built from DOMjudge main), the version Bode targets: release 9.0.1 still identifies teams in `/balloons` by internal number instead of the external id `/teams` uses. Undoing a delivery needs `POST /balloons/{id}/undone`, added to DOMjudge main on 2026-09-19: the published `bleeding` image predates it, so undo answers 404 locally, and the contest's DOMjudge must be built from a later commit. The images are amd64-only, so on Apple Silicon they run emulated and judging takes a few seconds.
+It serves http://localhost:12345 with DOMjudge's demo contest (`demo`), problems `hello`, `fltcmp` and `boolfind`, and team `exteam`. It runs DOMjudge's `bleeding` images (built from DOMjudge main), the version Bode targets: release 9.0.1 still identifies teams in `/balloons` by internal number instead of the external id `/teams` uses. Undoing a delivery needs `POST /balloons/{id}/undone`, added to DOMjudge main on 2026-09-19: the `bleeding` image has it, and the contest's DOMjudge must be built from a later commit. The images are amd64-only, so on Apple Silicon they run emulated and judging takes a few seconds.
 
 A fake printer ([printer-mock](https://github.com/LuukBlankenstijn/printer-mock), `dev/printer-mock/`) shows what would have been printed:
 
@@ -79,6 +79,8 @@ info;GET;https://loom…/api/team-info/{{requesting_ip}}&&printjob;POST;http://1
 
 cuproxy keeps cover data per machine. If Bode doesn't answer, the cover prints that machine's previous code, and the new job is missing from Bode: deliver it by hand.
 
+**Team names can be missing.** cuproxy runs `&&` groups at the same time and posts its data for the machine as the body, so Bode sees the `name` that loom's `info` hook gave that machine on an earlier print. The first print from a machine, or any print from a machine loom doesn't know, registers a job without a team name: the card shows only the machine's address. The Go version looked the team up in loom itself; Bode doesn't.
+
 ## First solve
 
 Bode flags the first solve of each problem: the earliest correct submission of a team that counts. Teams in a hidden or "no first solve" group don't count.
@@ -97,6 +99,7 @@ Not needed for a first contest, but wanted:
 - **Contest id.** It's typed by hand now. DOMjudge may pick the active contest itself when none is given; look into whether Bode can rely on that, or offer `/contests` as a choice.
 - **Print-job tickets.** A setting to also print a ticket for team print jobs, once those come in through cuproxy.
 - **A printer per station**, instead of one for the whole server.
+- **Team names for every print job.** Look the team up in loom (`/api/team-info/{requesting_ip}`) when cuproxy's body has no `name`, as the Go version did, so a machine's first print isn't anonymous. See "Team names can be missing" under Print jobs.
 
 ## Configuration
 
@@ -110,11 +113,13 @@ The DOMjudge connection, group filters, printer, ticket map and print jobs are s
 
 ## Running
 
-Bode ships as a Docker image, holding the server and the web app it serves. CI (`.github/workflows/image.yml`) runs the tests, then builds it for amd64 on every push to `main` and `rust-rewrite` and publishes it as `ghcr.io/gehack/bode`, tagged with the branch, the commit (`sha-<short>`) and, for `main`, `latest`:
+Bode ships as a Docker image, holding the server and the web app it serves. CI (`.github/workflows/image.yml`) runs the tests, then builds it for amd64 on every push to `main` and publishes it as `ghcr.io/gehack/bode`, tagged with the branch, the commit (`sha-<short>`) and `latest`:
 
 ```sh
-docker run -d -p 127.0.0.1:8090:8080 -v bode:/data -e TZ=Europe/Amsterdam ghcr.io/gehack/bode:rust-rewrite
+docker run -d -p 127.0.0.1:8090:8080 -v bode:/data -e TZ=Europe/Amsterdam ghcr.io/gehack/bode:latest
 docker build -t bode .      # or build it locally
 ```
 
 The image listens on all interfaces (`IP=0.0.0.0`), runs as an unprivileged user and keeps its database in the `/data` volume. Without `TZ`, times on tickets and print jobs are UTC. A local `docker build` compiles everything, `dx` included, so the first one takes a while. CI instead bundles on the runner, where its Rust cache keeps the compiled dependencies between runs, and only packages the result (the Dockerfile's `prebuilt` target). Outside Docker, `dx bundle --web --release` in `crates/app` produces the same: a `server` binary that serves the `public` directory next to it.
+
+`nix build` builds the same as a Nix package (`packages.default`, program `bode`). CI pushes it to the `gehack` Cachix cache on every push to `main`. genix deploys it from there.
