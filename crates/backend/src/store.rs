@@ -39,9 +39,13 @@ impl Store {
         .await
     }
 
-    /// Also forgets the first solves: another connection may be another
-    /// contest, whose problem ids can collide.
+    /// Forgets the first solves when the server or contest changes: another
+    /// contest's problem ids can collide.
     pub async fn set_domjudge_config(&self, config: &Config) -> Result<(), sqlx::Error> {
+        let same_contest = self.domjudge_config().await?.is_some_and(|old| {
+            (old.base_url.as_str(), old.contest_id.as_str())
+                == (config.base_url.as_str(), config.contest_id.as_str())
+        });
         let mut tx = self.pool.begin().await?;
         sqlx::query!(
             "INSERT INTO domjudge_connection (id, base_url, user, password, contest_id)
@@ -58,9 +62,11 @@ impl Store {
         )
         .execute(&mut *tx)
         .await?;
-        sqlx::query!("DELETE FROM first_solves")
-            .execute(&mut *tx)
-            .await?;
+        if !same_contest {
+            sqlx::query!("DELETE FROM first_solves")
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await
     }
 
@@ -336,14 +342,17 @@ impl Store {
         Ok(filters)
     }
 
-    /// Replaces all filters at once, in one transaction. Also forgets the
-    /// first solves: the filters decide which teams count.
+    /// Replaces all filters at once, in one transaction. Forgets the first
+    /// solves when the filters change: they decide which teams count.
     pub async fn set_group_filters(&self, new_filters: &GroupFilters) -> Result<(), sqlx::Error> {
+        let changed = self.group_filters().await? != *new_filters;
         let mut tx = self.pool.begin().await?;
 
-        sqlx::query!("DELETE FROM first_solves")
-            .execute(&mut *tx)
-            .await?;
+        if changed {
+            sqlx::query!("DELETE FROM first_solves")
+                .execute(&mut *tx)
+                .await?;
+        }
         sqlx::query!("DELETE FROM group_filters")
             .execute(&mut *tx)
             .await?;
