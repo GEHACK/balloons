@@ -3,6 +3,7 @@ name: Docker image
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
   workflow_dispatch:
 
 # A newer push makes an older image pointless.
