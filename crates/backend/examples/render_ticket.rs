@@ -8,10 +8,10 @@ fn main() -> anyhow::Result<()> {
     let width = args.next().map_or(Ok(576), |w| w.parse())?;
     let map = args.next().map(std::fs::read).transpose()?;
     let ticket = TicketData {
-        balloon_id: 42,
+        balloon_id: 41,
         problem_label: "C".into(),
         team_name: "Eindhoven University of Technology".into(),
-        location: Some("1.23".into()),
+        location: Some("MetaForum 7".into()),
         first_solve: false,
         solved: vec![("A".into(), true), ("B".into(), true), ("C".into(), false)],
         issued_at: "01-12-2026 14:02".into(),

@@ -3,6 +3,8 @@
 Guidance for Claude Code (claude.ai/code) in this repository.
 
 @README.md
+@docs/development.md
+@docs/behaviour.md
 
 ## Context
 
