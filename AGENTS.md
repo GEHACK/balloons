@@ -54,7 +54,7 @@ just --list                                                 # local DOMjudge, fa
 ## Gotchas
 - A new migration means a new file `crates/backend/migrations/<YYYYMMDDHHMMSS>_<name>.sql`. Then re-enter the dev shell (`direnv reload`) so `target/schema.db` gets it. Otherwise the `sqlx::query!` macros fail to compile (`no such column: ...`). Outside the dev shell, apply it to the DB your `DATABASE_URL` names.
 - Workspace clippy/test builds `bode` with only `web`, so server-only app code is unchecked there. Run the `--features server` clippy line too.
-- `crates/app/assets/tailwind.css` is generated from `crates/app/tailwind.css` (Tailwind v4, theme tokens such as `bg-panel`; how: see Open questions) but is tracked. Edit the latter and commit both.
+- `crates/app/assets/tailwind.css` is generated from `crates/app/tailwind.css` (Tailwind v4, theme tokens such as `bg-panel`) but is tracked. Edit the latter, run `dx serve` once so it rewrites the former (`dx bundle` only copies it), and commit both. Regenerating also drops stale rules, so expect a few unrelated lines in the diff.
 - The dx version is pinned to dioxus in `Cargo.lock` in four places: `image.yml`, `Dockerfile`, `flake.nix` (with wasm-bindgen 0.2.130 and its hashes), and your local install. Bump them together.
 - The ticket font is Liberation Sans only. Glyphs it lacks (e.g. ★) print as empty boxes. Check template changes with the `render_ticket` example.
 - `server::run` starts background tasks once. The closure passed to `dioxus::serve` reruns on every hot reload, so keep it cheap.
@@ -75,7 +75,3 @@ cargo clippy -p bode --no-default-features --features server -- -D warnings
 cargo check -p bode --target wasm32-unknown-unknown
 ```
 User-visible behaviour is documented as described under Conventions. UI changes are checked in a browser via `dx serve`.
-
-## Open questions
-- `crates/app/AGENTS.md` (264 lines) is the generic Dioxus 0.7 guide that `dx new` generates. Agents load it whenever they work in `crates/app`, so it costs context, and it knows nothing about Bode (CSRF, the `server` feature, `api.rs`). Its topics (components, state, routing, server functions, assets) all apply to Bode. Keep it as is, or trim it to what Bode uses?
-- Does `dx serve` regenerate `crates/app/assets/tailwind.css`? The file is tracked, has a `tailwindcss v4.1.5` header and changed by 16 lines in `86fe5f4` together with `crates/app/tailwind.css`, so something generates it. `dx bundle --web --release` only copied it unchanged and logged no tailwind step. `flake.nix`, `Dockerfile`, CI and the docs don't mention tailwind. Until someone edits `tailwind.css`, runs `dx serve` and checks `git diff`, the "generated, edit the source" advice above is a best guess. If a manual tailwind command turns out to be needed, add it to Commands.
