@@ -10,7 +10,7 @@ use typst_as_lib::TypstTemplateMainFile;
 use typst_layout::PagedDocument;
 use typst_render::RenderOptions;
 
-const TEMPLATE: &str = include_str!("../../../templates/balloon.typ");
+pub const DEFAULT_TEMPLATE: &str = include_str!("../../../templates/balloon.typ");
 const TIAOMA: &str = include_str!("../../../templates/tiaoma/lib.typ");
 const TIAOMA_PLUGIN: &[u8] = include_bytes!("../../../templates/tiaoma/zint_typst_plugin.wasm");
 const FONTS: [&[u8]; 2] = [
@@ -38,6 +38,20 @@ pub struct TicketData {
 }
 
 impl TicketData {
+    /// An example ticket, for previews and test prints.
+    pub fn sample() -> TicketData {
+        TicketData {
+            balloon_id: 41,
+            problem_label: "C".into(),
+            team_name: "Eindhoven University of Technology".into(),
+            location: Some("MetaForum 7".into()),
+            first_solve: false,
+            solved: vec![("A".into(), true), ("B".into(), true), ("C".into(), false)],
+            issued_at: "01-12-2026 14:02".into(),
+            map: None,
+        }
+    }
+
     /// `all` is every balloon Bode knows, for the team's other solves.
     pub fn new(balloon: &Balloon, all: &[Balloon], issued_at: String) -> Self {
         let mut solved: Vec<(String, bool)> = all
@@ -91,10 +105,19 @@ impl TicketData {
     }
 }
 
-/// Compiles tickets. Build it once: loading fonts and the barcode plugin is
-/// the slow part.
+fn engine(template: &str) -> TypstEngine<TypstTemplateMainFile> {
+    TypstEngine::builder()
+        .main_file(template)
+        .fonts(FONTS)
+        .with_static_source_file_resolver([("tiaoma/lib.typ", TIAOMA)])
+        .with_static_file_resolver([("tiaoma/zint_typst_plugin.wasm", TIAOMA_PLUGIN)])
+        .build()
+}
+
+/// Compiles tickets. The built-in template's engine is built once; a custom
+/// template gets a fresh engine per call (no IO, and prints are rare).
 pub struct Renderer {
-    engine: TypstEngine<TypstTemplateMainFile>,
+    builtin: TypstEngine<TypstTemplateMainFile>,
 }
 
 impl Default for Renderer {
@@ -105,59 +128,104 @@ impl Default for Renderer {
 
 impl Renderer {
     pub fn new() -> Self {
-        let engine = TypstEngine::builder()
-            .main_file(TEMPLATE)
-            .fonts(FONTS)
-            .with_static_source_file_resolver([("tiaoma/lib.typ", TIAOMA)])
-            .with_static_file_resolver([("tiaoma/zint_typst_plugin.wasm", TIAOMA_PLUGIN)])
-            .build();
-        Renderer { engine }
+        Renderer {
+            builtin: engine(DEFAULT_TEMPLATE),
+        }
     }
 
-    /// A black-on-white PNG exactly `width_dots` wide. A map Typst can't use
-    /// (not an image) is left out rather than failing the ticket. CPU-heavy:
-    /// call it from a blocking task.
-    pub fn render(&self, ticket: &TicketData, width_dots: u16) -> anyhow::Result<Vec<u8>> {
-        match self.render_as_is(ticket, width_dots) {
-            Err(e) if ticket.map.is_some() => {
-                eprintln!(
-                    "ticket of balloon {}: printing without its map: {e:#}",
+    /// A black-on-white PNG exactly `width_dots` wide, with `template` (a
+    /// custom one), falling back to the built-in template when it fails: a
+    /// ticket always comes out. A map Typst can't use (not an image) is left
+    /// out rather than failing the ticket. CPU-heavy: call it from a blocking
+    /// task.
+    pub fn render(
+        &self,
+        ticket: &TicketData,
+        width_dots: u16,
+        template: Option<&str>,
+    ) -> anyhow::Result<Vec<u8>> {
+        if let Some(template) = template {
+            match render_with(&engine(template), ticket, width_dots) {
+                Ok(png) => return Ok(png),
+                Err(e) => eprintln!(
+                    "ticket of balloon {}: printing with the built-in template, the custom one failed: {e:#}",
                     ticket.balloon_id
-                );
-                let without_map = TicketData {
-                    map: None,
-                    ..ticket.clone()
-                };
-                self.render_as_is(&without_map, width_dots)
+                ),
             }
-            result => result,
         }
+        render_with(&self.builtin, ticket, width_dots)
     }
 
-    fn render_as_is(&self, ticket: &TicketData, width_dots: u16) -> anyhow::Result<Vec<u8>> {
-        let document: PagedDocument = self
-            .engine
-            .compile_with_input(ticket.inputs(width_dots))
-            .output
-            .map_err(|e| anyhow!("{e}"))
-            .context("compiling the ticket template")?;
-        let page = document
-            .pages()
-            .first()
-            .context("the ticket template has no page")?;
-        let options = RenderOptions {
-            pixel_per_pt: (DPI / 72.0).into(),
-            render_bleed: false,
+    /// The sample ticket, a first solve so its banner shows, rendered with
+    /// `template` without any fallback. It also compiles a second ticket (no
+    /// first solve, no location, with a map), because Typst only evaluates the
+    /// branches a ticket takes.
+    pub fn check(&self, template: &str, width_dots: u16) -> anyhow::Result<Vec<u8>> {
+        let engine = engine(template);
+        let first = TicketData {
+            first_solve: true,
+            ..TicketData::sample()
         };
-        let mut pixmap = typst_render::render(page, &options);
-        // Transparent areas become white paper; the pixels are premultiplied.
-        for pixel in pixmap.data_mut().as_chunks_mut::<4>().0 {
-            let paper = 255 - pixel[3];
-            for channel in &mut pixel[..3] {
-                *channel += paper;
-            }
-            pixel[3] = 255;
-        }
-        pixmap.encode_png().context("encoding the ticket as PNG")
+        let png = render_as_is(&engine, &first, width_dots)?;
+        // Any PNG will do as a map: use the first ticket.
+        let plain = TicketData {
+            location: None,
+            map: Some(png.clone()),
+            ..TicketData::sample()
+        };
+        render_as_is(&engine, &plain, width_dots)?;
+        Ok(png)
     }
+}
+
+/// Retries without the map when the ticket fails with one.
+fn render_with(
+    engine: &TypstEngine<TypstTemplateMainFile>,
+    ticket: &TicketData,
+    width_dots: u16,
+) -> anyhow::Result<Vec<u8>> {
+    match render_as_is(engine, ticket, width_dots) {
+        Err(e) if ticket.map.is_some() => {
+            eprintln!(
+                "ticket of balloon {}: printing without its map: {e:#}",
+                ticket.balloon_id
+            );
+            let without_map = TicketData {
+                map: None,
+                ..ticket.clone()
+            };
+            render_as_is(engine, &without_map, width_dots)
+        }
+        result => result,
+    }
+}
+
+fn render_as_is(
+    engine: &TypstEngine<TypstTemplateMainFile>,
+    ticket: &TicketData,
+    width_dots: u16,
+) -> anyhow::Result<Vec<u8>> {
+    let document: PagedDocument = engine
+        .compile_with_input(ticket.inputs(width_dots))
+        .output
+        .map_err(|e| anyhow!("{e}"))
+        .context("compiling the ticket template")?;
+    let page = document
+        .pages()
+        .first()
+        .context("the ticket template has no page")?;
+    let options = RenderOptions {
+        pixel_per_pt: (DPI / 72.0).into(),
+        render_bleed: false,
+    };
+    let mut pixmap = typst_render::render(page, &options);
+    // Transparent areas become white paper; the pixels are premultiplied.
+    for pixel in pixmap.data_mut().as_chunks_mut::<4>().0 {
+        let paper = 255 - pixel[3];
+        for channel in &mut pixel[..3] {
+            *channel += paper;
+        }
+        pixel[3] = 255;
+    }
+    pixmap.encode_png().context("encoding the ticket as PNG")
 }

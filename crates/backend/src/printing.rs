@@ -105,10 +105,17 @@ impl Printing {
         settings.host_port().map_err(anyhow::Error::msg)?;
         let mut ticket = TicketData::new(balloon, &snapshot.balloons, now("%d-%m-%Y %H:%M"));
         ticket.map = self.map(balloon).await;
+        let template = self
+            .store
+            .ticket_template()
+            .await
+            .context("reading the ticket template")?;
         let png = {
             let (renderer, settings) = (self.renderer.clone(), settings.clone());
-            tokio::task::spawn_blocking(move || renderer.render(&ticket, settings.width_dots))
-                .await??
+            tokio::task::spawn_blocking(move || {
+                renderer.render(&ticket, settings.width_dots, template.as_deref())
+            })
+            .await??
         };
         let png = Arc::new(png);
         let mut result = self.send(&settings, &png).await;
@@ -144,6 +151,32 @@ impl Printing {
                 None
             }
         }
+    }
+
+    /// The sample ticket rendered with `template` at the printer's paper
+    /// width; an error if it doesn't compile.
+    pub async fn check_template(&self, template: String) -> anyhow::Result<Vec<u8>> {
+        let width = self
+            .store
+            .printer_settings()
+            .await
+            .context("reading the printer settings")?
+            .width_dots;
+        let renderer = self.renderer.clone();
+        tokio::task::spawn_blocking(move || renderer.check(&template, width)).await?
+    }
+
+    /// Prints the sample ticket with `template` once, straight away rather
+    /// than through the queue.
+    // shortcut: bypasses the queue, so it can race a ticket being printed; route it through the queue if printers garble concurrent jobs.
+    pub async fn test_print(&self, template: String) -> anyhow::Result<()> {
+        let png = self.check_template(template).await?;
+        let settings = self
+            .store
+            .printer_settings()
+            .await
+            .context("reading the printer settings")?;
+        self.send(&settings, &Arc::new(png)).await
     }
 
     async fn send(

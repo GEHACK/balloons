@@ -86,6 +86,20 @@ impl Store {
         Ok(())
     }
 
+    /// The ticket template from the settings, `None` for the built-in one.
+    pub async fn ticket_template(&self) -> Result<Option<String>, sqlx::Error> {
+        sqlx::query_scalar!(r#"SELECT ticket_template AS "ticket_template?" FROM settings"#)
+            .fetch_one(&self.pool)
+            .await
+    }
+
+    pub async fn set_ticket_template(&self, template: Option<&str>) -> Result<(), sqlx::Error> {
+        sqlx::query!("UPDATE settings SET ticket_template = ?", template)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     /// The row always exists: the migration inserts it with defaults.
     pub async fn printer_settings(&self) -> Result<PrinterSettings, sqlx::Error> {
         let row = sqlx::query!(

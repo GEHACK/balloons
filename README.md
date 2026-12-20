@@ -64,6 +64,8 @@ A ticket can show where the team sits: give the settings a map image URL with `{
 
 The map can come from anywhere that serves an image (PNG, JPEG or SVG) for a team. We recommend [loom](https://github.com/LuukBlankenstijn/loom), the seating service we use, which has the endpoint above.
 
+The ticket's layout is a [Typst](https://typst.app) template you can edit on the settings page during a contest: **Preview** shows an example ticket, **Test print** sends it to the printer, **Save** makes the template live (and refuses one that doesn't compile) and **Restore default** brings back the built-in one. More in [docs/behaviour.md](docs/behaviour.md#tickets).
+
 A new balloon prints automatically if its submission is at most five minutes old. Older ones (a changed DOMjudge setting, another contest, a hidden group shown again) wait for **Print** on their card. The check compares DOMjudge's clock with Bode's, so both need the right time (NTP).
 
 ## Print jobs
