@@ -1,264 +1,56 @@
-You are an expert [0.7 Dioxus](https://dioxuslabs.com/learn/0.7) assistant. Dioxus 0.7 changes every api in dioxus. Only use this up to date documentation. `cx`, `Scope`, and `use_state` are gone
+# Dioxus 0.7 in Bode
 
-Provide concise code examples with detailed descriptions
+Dioxus 0.7 changed most APIs: `cx`, `Scope` and `use_state` are gone. Docs: https://dioxuslabs.com/learn/0.7. This file covers only what `crates/app` uses. The repo-wide rules are in the root `AGENTS.md`.
 
-# Dioxus Dependency
+## Layout
+- `main.rs`: the `Route` enum (`/`, `/settings`, no layout), the root `App` that loads the favicon and Tailwind CSS with `document::Link`, and the two `main` functions. Without the `server` feature `dioxus::launch(App)` runs in the browser; with it `server::run(App)` runs.
+- `api.rs`: every server function. `views/` are the pages, `components/` the widgets, `live.rs` the snapshot stream, `prefs.rs` the theme.
+- Server-only code (`server.rs`, `webhook.rs`, anything using `bode_backend`, `tokio`, `anyhow`) sits behind `#[cfg(feature = "server")]`.
 
-You can add Dioxus to your `Cargo.toml` like this:
-
-```toml
-[dependencies]
-dioxus = { version = "0.7.1" }
-
-[features]
-default = ["web"]
-web = ["dioxus/web"]
-server = ["dioxus/server"]
-```
-
-# Launching your application
-
-You need to create a main function that sets up the Dioxus runtime and mounts your root component.
-
-```rust
-use dioxus::prelude::*;
-
-fn main() {
-	dioxus::launch(App);
-}
-
-#[component]
-fn App() -> Element {
-	rsx! { "Hello, Dioxus!" }
-}
-```
-
-Then serve with `dx serve`:
-
-```sh
-curl -sSL http://dioxus.dev/install.sh | sh
-dx serve
-```
-
-# UI with RSX
-
+## RSX
 ```rust
 rsx! {
-	div {
-		class: "container", // Attribute
-		color: "red", // Inline styles
-		width: if condition { "100%" }, // Conditional attributes
-		"Hello, Dioxus!"
-	}
-	// Prefer loops over iterators
-	for i in 0..5 {
-		div { "{i}" } // use elements or components directly in loops
-	}
-	if condition {
-		div { "Condition is true!" } // use elements or components directly in conditionals
-	}
-
-	{children} // Expressions are wrapped in brace
-	{(0..5).map(|i| rsx! { span { "Item {i}" } })} // Iterators must be wrapped in braces
+    div {
+        class: "bg-panel text-fg",                 // Tailwind classes, theme tokens in tailwind.css
+        width: if wide { "100%" },                 // conditional attribute
+        for item in items { Row { item } }         // loops and ifs take elements directly
+        if show { "shown" }
+        {children}                                 // expressions in braces
+        {(0..5).map(|i| rsx! { span { "{i}" } })}  // iterators in braces
+    }
 }
 ```
+Pages link with `Link { to: Route::Settings {}, "text" }`. `asset!("/assets/...")` paths start with `/` and are relative to `crates/app`.
 
-# Assets
+## Components and props
+- A component is a function marked `#[component]` that returns `Element`. Its name starts with a capital.
+- Props are owned values (`String`, `Vec<T>`, not `&str`) and implement `Clone + PartialEq`.
+- A component re-renders when its props change or a signal it reads changes.
 
-The asset macro can be used to link to local files to use in your project. All links start with `/` and are relative to the root of your project.
+## State
+- `use_signal(|| v)`: local state. `s()` clones, `s.read()` borrows, `s.write()` or `s.set(v)` change it.
+- `use_memo(move || ...)`: derived value that reruns when the signals it reads change.
+- `use_context_provider(|| signal)` in a parent, `use_context::<Signal<T>>()` in a child. `use_prefs_provider` (`prefs.rs`) and the toast host do this.
+- Never hold a signal's `.read()` or `.write()` guard across `.await`: `clippy.toml` rejects it. Copy the value out first.
 
+## Async
+- `use_resource(move || async move { ... })` returns `None` while loading, `Some(v)` after. It reruns when a signal it reads changes. Used for the group list on the settings page.
+- `use_future(move || fut)` runs a task once and never returns a value. `live.rs` uses it to follow the snapshot stream.
+- `use_server_future(api::fn)?` runs on the server during rendering, serialises the result and sends it to the client. Use it, not `use_resource`, for a page's first data.
+- Browser timers: `gloo_timers::future::sleep`. Client code only.
+
+## Server functions
+Defined in `api.rs` with `#[get("/api/...")]` or `#[post("/api/...")]`. Shared state arrives as axum extractors in the attribute:
 ```rust
-rsx! {
-	img {
-		src: asset!("/assets/image.png"),
-		alt: "An image",
-	}
+#[post("/api/balloons/delivered", tracker: Extension<Arc<Tracker>>)]
+pub async fn set_delivered(balloon_id: u32, delivered: bool) -> Result<(), ServerFnError> {
+    tracker.set_delivered(balloon_id, delivered).await.map_err(server_error)
 }
 ```
-
-## Styles
-
-The `document::Stylesheet` component will inject the stylesheet into the `<head>` of the document
-
-```rust
-rsx! {
-	document::Stylesheet {
-		href: asset!("/assets/styles.css"),
-	}
-}
-```
-
-# Components
-
-Components are the building blocks of apps
-
-* Component are functions annotated with the `#[component]` macro.
-* The function name must start with a capital letter or contain an underscore.
-* A component re-renders only under two conditions:
-	1.  Its props change (as determined by `PartialEq`).
-	2.  An internal reactive state it depends on is updated.
-
-```rust
-#[component]
-fn Input(mut value: Signal<String>) -> Element {
-	rsx! {
-		input {
-            value,
-			oninput: move |e| {
-				*value.write() = e.value();
-			},
-			onkeydown: move |e| {
-				if e.key() == Key::Enter {
-					value.write().clear();
-				}
-			},
-		}
-	}
-}
-```
-
-Each component accepts function arguments (props)
-
-* Props must be owned values, not references. Use `String` and `Vec<T>` instead of `&str` or `&[T]`.
-* Props must implement `PartialEq` and `Clone`.
-* To make props reactive and copy, you can wrap the type in `ReadOnlySignal`. Any reactive state like memos and resources that read `ReadOnlySignal` props will automatically re-run when the prop changes.
-
-# State
-
-A signal is a wrapper around a value that automatically tracks where it's read and written. Changing a signal's value causes code that relies on the signal to rerun.
-
-## Local State
-
-The `use_signal` hook creates state that is local to a single component. You can call the signal like a function (e.g. `my_signal()`) to clone the value, or use `.read()` to get a reference. `.write()` gets a mutable reference to the value.
-
-Use `use_memo` to create a memoized value that recalculates when its dependencies change. Memos are useful for expensive calculations that you don't want to repeat unnecessarily.
-
-```rust
-#[component]
-fn Counter() -> Element {
-	let mut count = use_signal(|| 0);
-	let mut doubled = use_memo(move || count() * 2); // doubled will re-run when count changes because it reads the signal
-
-	rsx! {
-		h1 { "Count: {count}" } // Counter will re-render when count changes because it reads the signal
-		h2 { "Doubled: {doubled}" }
-		button {
-			onclick: move |_| *count.write() += 1, // Writing to the signal rerenders Counter
-			"Increment"
-		}
-		button {
-			onclick: move |_| count.with_mut(|count| *count += 1), // use with_mut to mutate the signal
-			"Increment with with_mut"
-		}
-	}
-}
-```
-
-## Context API
-
-The Context API allows you to share state down the component tree. A parent provides the state using `use_context_provider`, and any child can access it with `use_context`
-
-```rust
-#[component]
-fn App() -> Element {
-	let mut theme = use_signal(|| "light".to_string());
-	use_context_provider(|| theme); // Provide a type to children
-	rsx! { Child {} }
-}
-
-#[component]
-fn Child() -> Element {
-	let theme = use_context::<Signal<String>>(); // Consume the same type
-	rsx! {
-		div {
-			"Current theme: {theme}"
-		}
-	}
-}
-```
-
-# Async
-
-For state that depends on an asynchronous operation (like a network request), Dioxus provides a hook called `use_resource`. This hook manages the lifecycle of the async task and provides the result to your component.
-
-* The `use_resource` hook takes an `async` closure. It re-runs this closure whenever any signals it depends on (reads) are updated
-* The `Resource` object returned can be in several states when read:
-1. `None` if the resource is still loading
-2. `Some(value)` if the resource has successfully loaded
-
-```rust
-let mut dog = use_resource(move || async move {
-	// api request
-});
-
-match dog() {
-	Some(dog_info) => rsx! { Dog { dog_info } },
-	None => rsx! { "Loading..." },
-}
-```
-
-# Routing
-
-All possible routes are defined in a single Rust `enum` that derives `Routable`. Each variant represents a route and is annotated with `#[route("/path")]`. Dynamic Segments can capture parts of the URL path as parameters by using `:name` in the route string. These become fields in the enum variant.
-
-The `Router<Route> {}` component is the entry point that manages rendering the correct component for the current URL.
-
-You can use the `#[layout(NavBar)]` to create a layout shared between pages and place an `Outlet<Route> {}` inside your layout component. The child routes will be rendered in the outlet.
-
-```rust
-#[derive(Routable, Clone, PartialEq)]
-enum Route {
-	#[layout(NavBar)] // This will use NavBar as the layout for all routes
-		#[route("/")]
-		Home {},
-		#[route("/blog/:id")] // Dynamic segment
-		BlogPost { id: i32 },
-}
-
-#[component]
-fn NavBar() -> Element {
-	rsx! {
-		a { href: "/", "Home" }
-		Outlet<Route> {} // Renders Home or BlogPost
-	}
-}
-
-#[component]
-fn App() -> Element {
-	rsx! { Router::<Route> {} }
-}
-```
-
-```toml
-dioxus = { version = "0.7.1", features = ["router"] }
-```
-
-# Fullstack
-
-Fullstack enables server rendering and ipc calls. It uses Cargo features (`server` and a client feature like `web`) to split the code into a server and client binaries.
-
-```toml
-dioxus = { version = "0.7.1", features = ["fullstack"] }
-```
-
-## Server Functions
-
-Use the `#[post]` / `#[get]` macros to define an `async` function that will only run on the server. On the server, this macro generates an API endpoint. On the client, it generates a function that makes an HTTP request to that endpoint.
-
-```rust
-#[post("/api/double/:path/&query")]
-async fn double_server(number: i32, path: String, query: i32) -> Result<i32, ServerFnError> {
-	tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-	Ok(number * 2)
-}
-```
+- Arguments and results must be serialisable. The body only runs on the server; the client gets a generated HTTP call.
+- Convert backend errors with `server_error` (formats `{e:#}`). Show them with `error_message`, which strips Dioxus's wrapper.
+- Streams use `ServerEvents<T>` (see `snapshots`).
+- Every route passes the CSRF middleware in `server.rs`, which refuses a write whose `Origin` is another site unless the body is JSON (`crates/backend/src/csrf.rs`). Server functions and the webhook need no extra work; callers without an `Origin`, like cuproxy and curl, pass.
 
 ## Hydration
-
-Hydration is the process of making a server-rendered HTML page interactive on the client. The server sends the initial HTML, and then the client-side runs, attaches event listeners, and takes control of future rendering.
-
-### Errors
-The initial UI rendered by the component on the client must be identical to the UI rendered on the server.
-
-* Use the `use_server_future` hook instead of `use_resource`. It runs the future on the server, serializes the result, and sends it to the client, ensuring the client has the data immediately for its first render.
-* Any code that relies on browser-specific APIs (like accessing `localStorage`) must be run *after* hydration. Place this code inside a `use_effect` hook.
+The server renders the first UI and the client must render the same. Anything that needs the browser (`localStorage`, `window`) runs in `use_effect`, which runs after hydration. `prefs.rs`, `scan_box.rs` and `settings.rs` do this.
