@@ -11,6 +11,7 @@ pub fn Settings() -> Element {
     let filters = use_server_future(api::group_filters)?;
     let print_jobs = use_server_future(api::print_jobs_enabled)?;
     let map = use_server_future(api::map_settings)?;
+    let ticket_template = use_server_future(api::ticket_template)?;
     // Bumped when the connection is saved, so the group list loads from the new one.
     let connection_saved = use_signal(|| 0u32);
 
@@ -50,6 +51,13 @@ pub fn Settings() -> Element {
                     MapForm { enabled, url }
                 },
                 Some(Err(e)) => load_error("map setting", &e),
+                None => rsx! {},
+            }
+            match ticket_template() {
+                Some(Ok((current, default))) => rsx! {
+                    TicketTemplateForm { current, default }
+                },
+                Some(Err(e)) => load_error("ticket template", &e),
                 None => rsx! {},
             }
             NewContest {}
@@ -477,6 +485,118 @@ fn MapForm(enabled: bool, url: MapUrl) -> Element {
                 }
             }
             SaveButton { saving: saving() }
+        }
+    }
+}
+
+const TEMPLATE_HINT: &str = "Typst. Bode passes each ticket's data in sys.inputs: datetime, ticket_id, problem, team_name, location, balloons, delivered, in_delivery, first_solve, map and page_width_mm. Liberation Sans and tiaoma/lib.typ (barcodes) are available. Save refuses a template that doesn't compile; if a saved one still fails on a ticket, that ticket prints with the built-in template. Restore default puts the built-in template in the box; Save to use it.";
+
+/// The Typst template tickets print with. Preview and Test print use the text
+/// as typed; Save makes it live.
+#[component]
+fn TicketTemplateForm(current: String, default: String) -> Element {
+    let toasts = use_toasts();
+    let mut text = use_signal(|| current.clone());
+    let mut preview = use_signal(|| None::<String>);
+    let mut problem = use_signal(|| None::<String>);
+    let mut busy = use_signal(|| false);
+    let mut saving = use_signal(|| false);
+    let mut client = use_signal(|| false);
+    use_effect(move || client.set(true));
+
+    // Ends one server call: an error shows inline, not as a toast, because
+    // compile errors are long and have line numbers.
+    let mut finish = move |result: Result<(), ServerFnError>, done: &str| {
+        match result {
+            Ok(()) => {
+                problem.set(None);
+                if !done.is_empty() {
+                    toasts.info(done);
+                }
+            }
+            Err(e) => problem.set(Some(api::error_message(&e))),
+        }
+        busy.set(false);
+        saving.set(false);
+    };
+    let save = move |event: FormEvent| async move {
+        event.prevent_default();
+        busy.set(true);
+        saving.set(true);
+        finish(
+            api::set_ticket_template(text()).await,
+            "Ticket template saved.",
+        );
+    };
+    let show_preview = move |_| async move {
+        busy.set(true);
+        let result = api::preview_ticket(text())
+            .await
+            .map(|url| preview.set(Some(url)));
+        finish(result, "");
+    };
+    let test_print = move |_| async move {
+        busy.set(true);
+        finish(
+            api::test_print_ticket(text()).await,
+            "Test ticket sent to the printer.",
+        );
+    };
+
+    rsx! {
+        form { class: "flex flex-col gap-3 p-4 {ui::PANEL}", onsubmit: save,
+            h2 { class: "text-lg font-semibold", "Ticket template" }
+            Field { label: "Typst template", hint: TEMPLATE_HINT,
+                // Not server-rendered: a textarea takes its text from children, which hydration
+                // fills with comment markers, and ignores `value` until the client sets it.
+                if client() {
+                    textarea {
+                        class: "{ui::INPUT} font-mono text-sm",
+                        rows: 20,
+                        spellcheck: "false",
+                        value: "{text}",
+                        oninput: move |e| text.set(e.value()),
+                    }
+                }
+            }
+            if let Some(p) = problem() {
+                pre { class: "whitespace-pre-wrap text-sm text-bad-fg", "{p}" }
+            }
+            if let Some(url) = preview() {
+                img {
+                    class: "w-full max-w-xs self-center bg-white",
+                    src: "{url}",
+                    alt: "Sample ticket",
+                }
+            }
+            div { class: "flex flex-wrap gap-2",
+                SaveButton { saving: saving() }
+                button {
+                    class: ui::BUTTON,
+                    r#type: "button",
+                    disabled: busy(),
+                    onclick: show_preview,
+                    "Preview"
+                }
+                button {
+                    class: ui::BUTTON,
+                    r#type: "button",
+                    disabled: busy(),
+                    onclick: test_print,
+                    "Test print"
+                }
+                button {
+                    class: ui::BUTTON,
+                    r#type: "button",
+                    disabled: busy(),
+                    onclick: move |_| {
+                        text.set(default.clone());
+                        preview.set(None);
+                        problem.set(None);
+                    },
+                    "Restore default"
+                }
+            }
         }
     }
 }

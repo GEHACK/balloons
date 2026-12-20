@@ -11,7 +11,11 @@ use dioxus::fullstack::ServerEvents;
 use dioxus::prelude::*;
 #[cfg(feature = "server")]
 use {
-    bode_backend::{domjudge::Config, printing::Printing, store::Store, tracker::Tracker},
+    base64::prelude::{BASE64_STANDARD, Engine as _},
+    bode_backend::{
+        domjudge::Config, printing::Printing, store::Store, ticket::DEFAULT_TEMPLATE,
+        tracker::Tracker,
+    },
     dioxus::server::axum::{BoxError, Extension},
     std::sync::Arc,
     tokio_stream::StreamExt,
@@ -139,6 +143,53 @@ pub async fn set_map_settings(enabled: bool, url: MapUrl) -> Result<(), ServerFn
         .set_map_settings(enabled, &url)
         .await
         .map_err(server_error)
+}
+
+/// The ticket template in use, and the built-in one (for Restore default).
+#[get("/api/settings/ticket-template", store: Extension<Store>)]
+pub async fn ticket_template() -> Result<(String, String), ServerFnError> {
+    let current = store.ticket_template().await.map_err(server_error)?;
+    Ok((
+        current.unwrap_or_else(|| DEFAULT_TEMPLATE.to_string()),
+        DEFAULT_TEMPLATE.to_string(),
+    ))
+}
+
+/// Refuses a template that doesn't compile. The built-in text is stored as no
+/// custom template, so a newer Bode's template applies.
+#[post("/api/settings/ticket-template", store: Extension<Store>, printing: Extension<Arc<Printing>>)]
+pub async fn set_ticket_template(template: String) -> Result<(), ServerFnError> {
+    if template.trim().is_empty() {
+        return Err(ServerFnError::new(
+            "The template is empty. Use Restore default to start over.",
+        ));
+    }
+    printing
+        .check_template(template.clone())
+        .await
+        .map_err(server_error)?;
+    store
+        .set_ticket_template((template != DEFAULT_TEMPLATE).then_some(template.as_str()))
+        .await
+        .map_err(server_error)
+}
+
+/// The sample ticket with `template`, as a PNG data URL.
+#[post("/api/settings/ticket-template/preview", printing: Extension<Arc<Printing>>)]
+pub async fn preview_ticket(template: String) -> Result<String, ServerFnError> {
+    let png = printing
+        .check_template(template)
+        .await
+        .map_err(server_error)?;
+    Ok(format!(
+        "data:image/png;base64,{}",
+        BASE64_STANDARD.encode(png)
+    ))
+}
+
+#[post("/api/settings/ticket-template/test-print", printing: Extension<Arc<Printing>>)]
+pub async fn test_print_ticket(template: String) -> Result<(), ServerFnError> {
+    printing.test_print(template).await.map_err(server_error)
 }
 
 /// Empties the ticket and print job records, for a new contest.

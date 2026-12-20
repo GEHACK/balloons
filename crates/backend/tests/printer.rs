@@ -15,7 +15,7 @@ fn png() -> Vec<u8> {
         issued_at: "01-12-2026 14:02".into(),
         map: None,
     };
-    Renderer::new().render(&ticket, 384).unwrap()
+    Renderer::new().render(&ticket, 384, None).unwrap()
 }
 
 fn settings(address: String) -> PrinterSettings {

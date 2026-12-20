@@ -102,7 +102,7 @@
         weight: "bold",
         fill: white,
         tracking: 2pt,
-      )[★ FIRST SOLVE ★],
+      )[FIRST SOLVE],
     )
     #v(1mm)
   ]

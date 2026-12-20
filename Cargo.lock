@@ -454,6 +454,7 @@ name = "bode"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "bode-backend",
  "bode-core",
  "dioxus",

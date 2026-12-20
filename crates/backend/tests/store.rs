@@ -296,3 +296,15 @@ async fn clear_contest_forgets_tickets_and_print_jobs_but_not_job_ids() {
         .unwrap();
     assert!(new > old);
 }
+
+#[tokio::test]
+async fn the_ticket_template_starts_built_in_and_round_trips() {
+    let (store, _dir) = fresh_store().await;
+    assert_eq!(store.ticket_template().await.unwrap(), None);
+
+    store.set_ticket_template(Some("x")).await.unwrap();
+    assert_eq!(store.ticket_template().await.unwrap().as_deref(), Some("x"));
+
+    store.set_ticket_template(None).await.unwrap();
+    assert_eq!(store.ticket_template().await.unwrap(), None);
+}
