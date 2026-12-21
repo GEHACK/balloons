@@ -298,3 +298,36 @@ impl FakeDomjudge {
         self.contest().requests.clone()
     }
 }
+
+/// A fake ESC/POS printer on `127.0.0.1:0`: records the bytes of every
+/// connection it gets, once the client closes it.
+pub struct FakePrinter {
+    /// `host:port`, for the printer address setting.
+    pub address: String,
+    received: Arc<Mutex<Vec<Vec<u8>>>>,
+}
+
+impl FakePrinter {
+    pub async fn start() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let received = Arc::new(Mutex::new(Vec::new()));
+        let sink = received.clone();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let sink = sink.clone();
+                tokio::spawn(async move {
+                    let mut bytes = Vec::new();
+                    let _ = socket.read_to_end(&mut bytes).await;
+                    sink.lock().unwrap().push(bytes);
+                });
+            }
+        });
+        FakePrinter { address, received }
+    }
+
+    /// The bytes of every finished connection so far.
+    pub fn received(&self) -> Vec<Vec<u8>> {
+        self.received.lock().unwrap().clone()
+    }
+}
