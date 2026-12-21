@@ -2,7 +2,7 @@
 //! than a server function, so callers get a stable JSON contract. See
 //! [`Submission::parse`] for what the body may hold.
 //!
-//! Unauthenticated, like the rest of Bode: it only runs on the admin network.
+//! Needs no login, unlike the rest of Bode: cuproxy sends no credentials.
 
 use bode_backend::print_jobs::{self, Submission};
 use bode_backend::{store::Store, tracker::Tracker};

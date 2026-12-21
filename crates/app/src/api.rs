@@ -12,11 +12,25 @@ use dioxus::prelude::*;
 #[cfg(feature = "server")]
 use {
     base64::prelude::{BASE64_STANDARD, Engine as _},
-    bode_backend::{domjudge::Config, printing::Printing, store::Store, tracker::Tracker},
+    bode_backend::{
+        auth::{Role, SESSION_ROLE},
+        domjudge::Config,
+        printing::Printing,
+        store::Store,
+        tracker::Tracker,
+    },
     dioxus::server::axum::{BoxError, Extension},
     std::sync::Arc,
     tokio_stream::StreamExt,
+    tower_sessions::Session,
 };
+
+/// Whether this login may open the settings; runners never see a link to them.
+#[get("/api/is-admin", session: Session)]
+pub async fn is_admin() -> Result<bool, ServerFnError> {
+    let role = session.get::<Role>(SESSION_ROLE).await;
+    Ok(role.map_err(server_error)? == Some(Role::Admin))
+}
 
 #[get("/api/snapshot", tracker: Extension<Arc<Tracker>>)]
 pub async fn snapshot() -> Result<Snapshot, ServerFnError> {

@@ -1,6 +1,12 @@
 # Behaviour in detail
 
-The rules behind what the [README](../README.md) summarizes: tickets, print jobs and the first solve.
+The rules behind what the [README](../README.md) summarizes: logging in, tickets, print jobs and the first solve.
+
+## Logging in
+
+Bode has two passwords, set when it starts (`ADMIN_PASSWORD` and `RUNNER_PASSWORD`, which must differ). The **runner** password opens the balloons page: scanning, delivering and printing. The **admin** password opens everything, the settings too. Runners see no link to the settings, and the settings pages and their data answer them "not found". To get in, log out and log in again with the admin password.
+
+A login lasts a week from the moment of logging in, survives a Bode restart and ends at **Log out**. Changing a password doesn't end logins already made: to end them all, stop Bode and run `sqlite3 bode.db 'delete from tower_sessions'`. Wrong passwords aren't throttled, so use long random ones. Only the print job webhook needs no login (see [Print jobs](#print-jobs)).
 
 ## Tickets
 
@@ -16,7 +22,7 @@ Bode tracks team prints through a webhook, `POST /api/print-jobs`. It's made for
 
 - **Request:** a flat JSON object. Bode reads the team from `name` and the machine from `requesting_ip`, falling back to the first address in `X-Forwarded-For`. Every field is optional and other fields are ignored. An invalid body still registers a job, without a team name: a print is happening either way.
 - **Answer:** `{"print_job_id": "P<id>"}`. cuproxy adds the fields of the answer to its cover data, and the cover template prints this one as a barcode. Scanning it marks the job delivered.
-- **No authentication**, like the rest of Bode: it only runs on the admin network. Bode does refuse writes that another website sends through an admin's browser, so a page the admin visits can't change settings or wipe the contest.
+- **No login**, unlike the rest of Bode: cuproxy sends no credentials, so anyone who can reach Bode can post a print job. Bode does refuse writes that another website sends through an admin's browser, so a page the admin visits can't change settings or wipe the contest.
 - **Can be turned off** in the settings (on by default). Bode then registers nothing and answers with an empty code, so the cover gets no barcode rather than the machine's previous one, and the print job list is hidden. Jobs registered earlier come back when it's turned on again.
 
 With cuproxy, Bode gets its own `&&` group in `WEBHOOKS_TO_CALL`, not chained after a team-lookup hook such as `info` with `|`: cuproxy drops the rest of a chain when a hook fails, and a lookup fails for machines without a seated team:

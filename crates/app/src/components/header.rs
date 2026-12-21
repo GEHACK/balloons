@@ -3,7 +3,7 @@ use crate::prefs::{View, use_prefs};
 use bode_core::snapshot::DomjudgeStatus;
 use dioxus::prelude::*;
 
-/// The bar on every page. `children` go before the theme button.
+/// The bar on every page. `children` go before the theme and log out buttons.
 #[component]
 pub fn Header(children: Element) -> Element {
     rsx! {
@@ -18,6 +18,9 @@ pub fn Header(children: Element) -> Element {
                 div { class: "flex items-center gap-4",
                     {children}
                     ThemeToggle {}
+                    form { method: "post", action: "/logout",
+                        button { class: "text-sm text-muted hover:text-fg", r#type: "submit", "Log out" }
+                    }
                 }
             }
         }

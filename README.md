@@ -43,10 +43,11 @@ A ticket shows the problem letter in large type, the team and where it sits, the
 ## Quick start
 
 ```sh
-docker run -d -p 127.0.0.1:8090:8080 -v bode:/data -e TZ=Europe/Amsterdam ghcr.io/gehack/bode:latest
+docker run -d -p 127.0.0.1:8090:8080 -v bode:/data -e TZ=Europe/Amsterdam \
+  -e ADMIN_PASSWORD=<long random> -e RUNNER_PASSWORD=<another one> ghcr.io/gehack/bode:latest
 ```
 
-Open http://localhost:8090/settings and enter the DOMjudge connection, the groups to hide and the printer. Everything is stored in the database in the `/data` volume. Without `TZ`, times on tickets and print jobs are UTC. To try it without a contest, see [docs/development.md](docs/development.md) for a local DOMjudge and a fake printer.
+Open http://localhost:8090/settings, log in with the admin password and enter the DOMjudge connection, the groups to hide and the printer. Everything is stored in the database in the `/data` volume. Without `TZ`, times on tickets and print jobs are UTC. To try it without a contest, see [docs/development.md](docs/development.md) for a local DOMjudge and a fake printer.
 
 ## Configuration
 
@@ -56,7 +57,11 @@ The DOMjudge connection, group filters, printer, ticket map and print jobs are s
 | --- | --- | --- |
 | `IP` | `127.0.0.1` | Listen address |
 | `PORT` | `8080` | Listen port |
+| `ADMIN_PASSWORD` | required | Password for everything, settings included |
+| `RUNNER_PASSWORD` | required | Password for the balloons page only. Must differ from the admin password |
 | `STATE_DB` | `bode.db` | SQLite file holding ticket state, print jobs and settings |
+
+Bode refuses to start without both passwords. Runners and admins log in on a page of their own and stay logged in for a week; **Log out** in the header ends it. Bode serves plain HTTP, so on a shared network put a TLS reverse proxy in front, and have it pass the original `Host` header on (nginx: `proxy_set_header Host $host;`): Bode refuses the login form when `Host` and the browser's origin differ.
 
 ## Tickets
 

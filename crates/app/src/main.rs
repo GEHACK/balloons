@@ -1,6 +1,8 @@
 mod api;
 mod components;
 mod live;
+#[cfg(feature = "server")]
+mod login;
 mod prefs;
 #[cfg(feature = "server")]
 mod server;
