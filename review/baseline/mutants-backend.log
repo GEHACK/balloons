@@ -1,0 +1,51 @@
+Found 254 mutants to test
+ok       Unmutated baseline in 55s build + 12s test
+ INFO Auto-set test timeout to 63s
+MISSED   crates/backend/src/clock.rs:5:5: replace now -> String with String::new() in 6s build + 11s test
+MISSED   crates/backend/src/clock.rs:5:5: replace now -> String with "xyzzy".into() in 6s build + 11s test
+MISSED   crates/backend/src/domjudge.rs:74:9: replace <impl fmt::Debug for Config>::fmt -> fmt::Result with Ok(Default::default()) in 5s build + 11s test
+MISSED   crates/backend/src/domjudge.rs:163:9: replace Client::fetch_groups -> Result<Vec<bode_core::domjudge::Group>, reqwest::Error> with Ok(vec![]) in 5s build + 12s test
+MISSED   crates/backend/src/event_feed.rs:25:28: replace * with / in follow in 5s build + 11s test
+MISSED   crates/backend/src/event_feed.rs:32:5: replace read with () in 5s build + 11s test
+MISSED   crates/backend/src/event_feed.rs:33:12: delete ! in read in 5s build + 10s test
+MISSED   crates/backend/src/event_feed.rs:35:73: replace != with == in read in 5s build + 11s test
+MISSED   crates/backend/src/print_jobs.rs:46:9: delete match arm Value::Bool(b) in text in 5s build + 12s test
+MISSED   crates/backend/src/printing.rs:32:5: replace unix_now -> f64 with 0.0 in 6s build + 12s test
+MISSED   crates/backend/src/printing.rs:32:5: replace unix_now -> f64 with 1.0 in 6s build + 10s test
+MISSED   crates/backend/src/printing.rs:32:5: replace unix_now -> f64 with -1.0 in 5s build + 10s test
+MISSED   crates/backend/src/printing.rs:135:9: replace Printing::map -> Option<Vec<u8>> with None in 5s build + 11s test
+MISSED   crates/backend/src/printing.rs:135:9: replace Printing::map -> Option<Vec<u8>> with Some(vec![]) in 5s build + 10s test
+MISSED   crates/backend/src/printing.rs:135:9: replace Printing::map -> Option<Vec<u8>> with Some(vec![0]) in 5s build + 10s test
+MISSED   crates/backend/src/printing.rs:135:9: replace Printing::map -> Option<Vec<u8>> with Some(vec![1]) in 5s build + 10s test
+MISSED   crates/backend/src/printing.rs:159:9: replace Printing::check_template -> anyhow::Result<Vec<u8>> with Ok(vec![]) in 5s build + 10s test
+MISSED   crates/backend/src/printing.rs:159:9: replace Printing::check_template -> anyhow::Result<Vec<u8>> with Ok(vec![0]) in 6s build + 11s test
+MISSED   crates/backend/src/printing.rs:159:9: replace Printing::check_template -> anyhow::Result<Vec<u8>> with Ok(vec![1]) in 5s build + 10s test
+MISSED   crates/backend/src/printing.rs:173:9: replace Printing::test_print -> anyhow::Result<()> with Ok(()) in 5s build + 10s test
+MISSED   crates/backend/src/printing.rs:202:33: replace match guard settings.auto_print with true in Printing::print_new_balloons in 5s build + 11s test
+MISSED   crates/backend/src/store.rs:243:25: replace > with >= in Store::mark_seen in 7s build + 11s test
+MISSED   crates/backend/src/ticket.rs:79:64: replace == with != in TicketData::inputs in 10s build + 11s test
+TIMEOUT  crates/backend/src/ticket.rs:84:51: replace / with % in TicketData::inputs in 9s build + 63s test
+TIMEOUT  crates/backend/src/ticket.rs:84:51: replace / with * in TicketData::inputs in 11s build + 63s test
+MISSED   crates/backend/src/ticket.rs:172:13: delete field location from struct TicketData expression in Renderer::check in 9s build + 10s test
+MISSED   crates/backend/src/ticket.rs:188:19: replace match guard ticket.map.is_some() with true in render_with in 8s build + 10s test
+TIMEOUT  crates/backend/src/ticket.rs:218:28: replace / with % in render_as_is in 8s build + 63s test
+TIMEOUT  crates/backend/src/ticket.rs:218:28: replace / with * in render_as_is in 9s build + 63s test
+MISSED   crates/backend/src/ticket.rs:226:22: replace += with -= in render_as_is in 8s build + 10s test
+MISSED   crates/backend/src/ticket.rs:226:22: replace += with *= in render_as_is in 9s build + 9s test
+MISSED   crates/backend/src/tracker.rs:57:9: replace Tracker::held -> HashSet<u32> with HashSet::new() in 9s build + 10s test
+MISSED   crates/backend/src/tracker.rs:57:9: replace Tracker::held -> HashSet<u32> with HashSet::from_iter([0]) in 9s build + 10s test
+MISSED   crates/backend/src/tracker.rs:57:9: replace Tracker::held -> HashSet<u32> with HashSet::from_iter([1]) in 9s build + 10s test
+MISSED   crates/backend/src/tracker.rs:73:9: replace Tracker::trigger_refresh with () in 9s build + 12s test
+MISSED   crates/backend/src/tracker.rs:105:9: replace Tracker::start_new_contest -> anyhow::Result<()> with Ok(()) in 9s build + 10s test
+MISSED   crates/backend/src/tracker.rs:155:9: replace Tracker::finish_printing with () in 9s build + 9s test
+MISSED   crates/backend/src/tracker.rs:166:54: replace != with == in Tracker::publish_print_jobs in 5s build + 9s test
+MISSED   crates/backend/src/tracker.rs:186:9: replace Tracker::tickets -> HashMap<u32, Ticket> with HashMap::new() in 7s build + 11s test
+MISSED   crates/backend/src/tracker.rs:186:9: replace Tracker::tickets -> HashMap<u32, Ticket> with HashMap::from_iter([(0, Default::default())]) in 6s build + 9s test
+MISSED   crates/backend/src/tracker.rs:186:9: replace Tracker::tickets -> HashMap<u32, Ticket> with HashMap::from_iter([(1, Default::default())]) in 6s build + 10s test
+MISSED   crates/backend/src/tracker.rs:200:5: replace apply_tickets -> bool with true in 6s build + 11s test
+MISSED   crates/backend/src/tracker.rs:200:5: replace apply_tickets -> bool with false in 7s build + 10s test
+MISSED   crates/backend/src/tracker.rs:203:31: replace != with == in apply_tickets in 6s build + 11s test
+MISSED   crates/backend/src/tracker.rs:232:5: replace groups -> anyhow::Result<Option<Vec<Group>>> with Ok(None) in 5s build + 11s test
+MISSED   crates/backend/src/tracker.rs:232:5: replace groups -> anyhow::Result<Option<Vec<Group>>> with Ok(Some(vec![])) in 5s build + 11s test
+MISSED   crates/backend/src/tracker.rs:358:9: delete field frozen from struct Snapshot expression in fetch in 5s build + 10s test
+254 mutants tested in 75m: 43 missed, 175 caught, 32 unviable, 4 timeouts
