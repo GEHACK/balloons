@@ -68,6 +68,14 @@ impl GroupFilters {
     }
 }
 
+/// The Typst template tickets print with, and the built-in one (for Restore
+/// default).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TicketTemplate {
+    pub current: String,
+    pub default: String,
+}
+
 /// The ESC/POS printer every ticket goes to.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PrinterSettings {

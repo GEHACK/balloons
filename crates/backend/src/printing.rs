@@ -5,11 +5,12 @@ use crate::clock::now;
 use crate::maps::Maps;
 use crate::printer::print_png;
 use crate::store::Store;
-use crate::ticket::{Renderer, TicketData};
+use crate::ticket::{DEFAULT_TEMPLATE, Renderer, TicketData};
 use crate::tracker::Tracker;
 use anyhow::Context;
 use bode_core::balloon::Balloon;
 use bode_core::map::MapSettings;
+use bode_core::settings::TicketTemplate;
 use bode_core::snapshot::DomjudgeStatus;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -155,6 +156,29 @@ impl Printing {
                 None
             }
         }
+    }
+
+    /// The ticket template in use: the built-in one until a custom one is saved.
+    pub async fn template(&self) -> anyhow::Result<TicketTemplate> {
+        let current = self.store.ticket_template().await?;
+        Ok(TicketTemplate {
+            current: current.unwrap_or_else(|| DEFAULT_TEMPLATE.to_string()),
+            default: DEFAULT_TEMPLATE.to_string(),
+        })
+    }
+
+    /// Refuses a template that is empty or doesn't compile. The built-in text
+    /// is stored as no custom template, so a newer Bode's template applies.
+    pub async fn save_template(&self, template: String) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            !template.trim().is_empty(),
+            "The template is empty. Use Restore default to start over."
+        );
+        self.check_template(template.clone()).await?;
+        self.store
+            .set_ticket_template((template != DEFAULT_TEMPLATE).then_some(template.as_str()))
+            .await?;
+        Ok(())
     }
 
     /// The sample ticket rendered with `template` at the printer's paper

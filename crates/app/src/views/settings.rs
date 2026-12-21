@@ -1,7 +1,7 @@
 use crate::components::{GroupPicker, Header, ui, use_toasts};
 use crate::{Route, api};
 use bode_core::map::{MapSettings, MapUrl};
-use bode_core::settings::{DomjudgeConnection, GroupFilters, PrinterSettings};
+use bode_core::settings::{DomjudgeConnection, GroupFilters, PrinterSettings, TicketTemplate};
 use dioxus::prelude::*;
 
 #[component]
@@ -54,7 +54,7 @@ pub fn Settings() -> Element {
                 None => rsx! {},
             }
             match ticket_template() {
-                Some(Ok((current, default))) => rsx! {
+                Some(Ok(TicketTemplate { current, default })) => rsx! {
                     TicketTemplateForm { current, default }
                 },
                 Some(Err(e)) => load_error("ticket template", &e),

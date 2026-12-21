@@ -4,7 +4,7 @@
 use bode_core::{
     domjudge::Group,
     map::{MapSettings, MapUrl},
-    settings::{DomjudgeConnection, GroupFilters, PrinterSettings},
+    settings::{DomjudgeConnection, GroupFilters, PrinterSettings, TicketTemplate},
     snapshot::Snapshot,
 };
 use dioxus::fullstack::ServerEvents;
@@ -12,10 +12,7 @@ use dioxus::prelude::*;
 #[cfg(feature = "server")]
 use {
     base64::prelude::{BASE64_STANDARD, Engine as _},
-    bode_backend::{
-        domjudge::Config, printing::Printing, store::Store, ticket::DEFAULT_TEMPLATE,
-        tracker::Tracker,
-    },
+    bode_backend::{domjudge::Config, printing::Printing, store::Store, tracker::Tracker},
     dioxus::server::axum::{BoxError, Extension},
     std::sync::Arc,
     tokio_stream::StreamExt,
@@ -144,32 +141,14 @@ pub async fn set_map_settings(enabled: bool, url: MapUrl) -> Result<(), ServerFn
 }
 
 /// The ticket template in use, and the built-in one (for Restore default).
-#[get("/api/settings/ticket-template", store: Extension<Store>)]
-pub async fn ticket_template() -> Result<(String, String), ServerFnError> {
-    let current = store.ticket_template().await.map_err(server_error)?;
-    Ok((
-        current.unwrap_or_else(|| DEFAULT_TEMPLATE.to_string()),
-        DEFAULT_TEMPLATE.to_string(),
-    ))
+#[get("/api/settings/ticket-template", printing: Extension<Arc<Printing>>)]
+pub async fn ticket_template() -> Result<TicketTemplate, ServerFnError> {
+    printing.template().await.map_err(server_error)
 }
 
-/// Refuses a template that doesn't compile. The built-in text is stored as no
-/// custom template, so a newer Bode's template applies.
-#[post("/api/settings/ticket-template", store: Extension<Store>, printing: Extension<Arc<Printing>>)]
+#[post("/api/settings/ticket-template", printing: Extension<Arc<Printing>>)]
 pub async fn set_ticket_template(template: String) -> Result<(), ServerFnError> {
-    if template.trim().is_empty() {
-        return Err(ServerFnError::new(
-            "The template is empty. Use Restore default to start over.",
-        ));
-    }
-    printing
-        .check_template(template.clone())
-        .await
-        .map_err(server_error)?;
-    store
-        .set_ticket_template((template != DEFAULT_TEMPLATE).then_some(template.as_str()))
-        .await
-        .map_err(server_error)
+    printing.save_template(template).await.map_err(server_error)
 }
 
 /// The sample ticket with `template`, as a PNG data URL.
