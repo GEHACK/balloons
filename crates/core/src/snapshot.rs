@@ -1,8 +1,9 @@
 //! The state Bode shows, as one value.
 
-use crate::balloon::Balloon;
+use crate::balloon::{Balloon, Ticket};
 use crate::print_job::PrintJob;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 /// Everything Bode knows at one moment, published after each refresh.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -47,5 +48,20 @@ impl Snapshot {
         }
         *self = wanted;
         true
+    }
+
+    /// Sets each balloon's ticket from `tickets`; reports whether any changed.
+    /// Balloons missing from `tickets` keep their state.
+    pub fn apply_tickets(&mut self, tickets: &HashMap<u32, Ticket>) -> bool {
+        let mut changed = false;
+        for balloon in &mut self.balloons {
+            if let Some(ticket) = tickets.get(&balloon.id)
+                && balloon.ticket != *ticket
+            {
+                balloon.ticket = ticket.clone();
+                changed = true;
+            }
+        }
+        changed
     }
 }

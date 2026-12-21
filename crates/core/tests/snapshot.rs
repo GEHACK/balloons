@@ -1,6 +1,7 @@
-use bode_core::balloon::Balloon;
+use bode_core::balloon::{Balloon, Ticket};
 use bode_core::print_job::PrintJob;
 use bode_core::snapshot::{DomjudgeStatus, Snapshot};
+use std::collections::HashMap;
 
 fn balloon(id: u32) -> Balloon {
     Balloon {
@@ -112,4 +113,44 @@ fn unconfigured_clears_balloons() {
 
     assert!(current.merge(new.clone()));
     assert_eq!(current, new);
+}
+
+#[test]
+fn apply_tickets_reports_change_once() {
+    let mut snapshot = ok(vec![balloon(1), balloon(2)], false);
+    let tickets = HashMap::from([
+        (1, Ticket::Printed("14:02".to_string())),
+        (2, Ticket::Printing),
+    ]);
+
+    assert!(snapshot.apply_tickets(&tickets));
+    assert_eq!(
+        snapshot.balloons[0].ticket,
+        Ticket::Printed("14:02".to_string())
+    );
+    assert_eq!(snapshot.balloons[1].ticket, Ticket::Printing);
+    assert!(!snapshot.apply_tickets(&tickets));
+}
+
+#[test]
+fn apply_tickets_ignores_unknown_balloons() {
+    let mut snapshot = ok(vec![balloon(1)], false);
+    let before = snapshot.clone();
+
+    assert!(!snapshot.apply_tickets(&HashMap::from([(9, Ticket::Printing)])));
+    assert_eq!(snapshot, before);
+}
+
+#[test]
+fn apply_tickets_keeps_balloons_without_an_entry() {
+    let mut snapshot = ok(vec![balloon(1), balloon(2)], false);
+    snapshot.balloons[1].ticket = Ticket::Failed("no paper".to_string());
+
+    assert!(snapshot.apply_tickets(&HashMap::from([(1, Ticket::Printing)])));
+    assert_eq!(snapshot.balloons[0].ticket, Ticket::Printing);
+    assert_eq!(
+        snapshot.balloons[1].ticket,
+        Ticket::Failed("no paper".to_string())
+    );
+    assert_eq!(balloon(3).ticket, Ticket::NotPrinted);
 }
