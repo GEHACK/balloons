@@ -1,6 +1,6 @@
 use crate::components::{GroupPicker, Header, ui, use_toasts};
 use crate::{Route, api};
-use bode_core::map::MapUrl;
+use bode_core::map::{MapSettings, MapUrl};
 use bode_core::settings::{DomjudgeConnection, GroupFilters, PrinterSettings};
 use dioxus::prelude::*;
 
@@ -47,8 +47,8 @@ pub fn Settings() -> Element {
                 None => rsx! {},
             }
             match map() {
-                Some(Ok((enabled, url))) => rsx! {
-                    MapForm { enabled, url }
+                Some(Ok(current)) => rsx! {
+                    MapForm { current }
                 },
                 Some(Err(e)) => load_error("map setting", &e),
                 None => rsx! {},
@@ -447,10 +447,10 @@ fn PickerField(label: String, hint: String, children: Element) -> Element {
 
 /// Where the map on a ticket comes from.
 #[component]
-fn MapForm(enabled: bool, url: MapUrl) -> Element {
+fn MapForm(current: MapSettings) -> Element {
     let toasts = use_toasts();
-    let mut enabled = use_signal(|| enabled);
-    let mut url = use_signal(|| url.0.clone());
+    let mut enabled = use_signal(|| current.enabled);
+    let mut url = use_signal(|| current.url.0.clone());
     let mut saving = use_signal(|| false);
 
     let save = move |event: FormEvent| async move {

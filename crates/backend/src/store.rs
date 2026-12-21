@@ -2,7 +2,7 @@
 
 use crate::domjudge::Config;
 use bode_core::balloon::Ticket;
-use bode_core::map::MapUrl;
+use bode_core::map::{MapSettings, MapUrl};
 use bode_core::print_job::PrintJob;
 use bode_core::settings::{GroupFilters, PrinterSettings};
 use sqlx::{SqlitePool, sqlite::SqliteConnectOptions};
@@ -72,11 +72,14 @@ impl Store {
 
     /// Whether tickets get a map, and the URL they get it from. The row always
     /// exists: the migration inserts it with defaults.
-    pub async fn map_settings(&self) -> Result<(bool, MapUrl), sqlx::Error> {
+    pub async fn map_settings(&self) -> Result<MapSettings, sqlx::Error> {
         let row = sqlx::query!(r#"SELECT map AS "map: bool", map_url FROM settings"#)
             .fetch_one(&self.pool)
             .await?;
-        Ok((row.map, MapUrl(row.map_url)))
+        Ok(MapSettings {
+            enabled: row.map,
+            url: MapUrl(row.map_url),
+        })
     }
 
     pub async fn set_map_settings(&self, enabled: bool, url: &MapUrl) -> Result<(), sqlx::Error> {

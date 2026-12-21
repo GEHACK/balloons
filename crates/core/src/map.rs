@@ -6,6 +6,13 @@ use serde::{Deserialize, Serialize};
 /// The placeholders a map URL may hold.
 pub const PLACEHOLDERS: [&str; 2] = ["{team_id}", "{location}"];
 
+/// Whether tickets get a map, and the URL they get it from.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MapSettings {
+    pub enabled: bool,
+    pub url: MapUrl,
+}
+
 /// A URL with placeholders, e.g.
 /// `https://loom.gehack.nl/api/map-image?team_id={team_id}`. Empty: no maps.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

@@ -3,7 +3,7 @@
 
 use bode_core::{
     domjudge::Group,
-    map::MapUrl,
+    map::{MapSettings, MapUrl},
     settings::{DomjudgeConnection, GroupFilters, PrinterSettings},
     snapshot::Snapshot,
 };
@@ -130,7 +130,7 @@ pub async fn set_printer_settings(settings: PrinterSettings) -> Result<(), Serve
 
 /// Whether tickets get a map, and its URL.
 #[get("/api/settings/map", store: Extension<Store>)]
-pub async fn map_settings() -> Result<(bool, MapUrl), ServerFnError> {
+pub async fn map_settings() -> Result<MapSettings, ServerFnError> {
     store.map_settings().await.map_err(server_error)
 }
 

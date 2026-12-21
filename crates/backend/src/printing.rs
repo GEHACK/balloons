@@ -9,6 +9,7 @@ use crate::ticket::{Renderer, TicketData};
 use crate::tracker::Tracker;
 use anyhow::Context;
 use bode_core::balloon::Balloon;
+use bode_core::map::MapSettings;
 use bode_core::snapshot::DomjudgeStatus;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -133,8 +134,11 @@ impl Printing {
     /// can't be fetched: a ticket without a map beats no ticket.
     async fn map(&self, balloon: &Balloon) -> Option<Vec<u8>> {
         let template = match self.store.map_settings().await {
-            Ok((true, template)) => template,
-            Ok((false, _)) => return None,
+            Ok(MapSettings {
+                enabled: true,
+                url: template,
+            }) => template,
+            Ok(_) => return None,
             Err(e) => {
                 eprintln!("reading the map setting: {e}");
                 return None;

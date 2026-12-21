@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use bode_backend::domjudge::Config;
 use bode_backend::store::Store;
 use bode_core::balloon::Ticket;
-use bode_core::map::MapUrl;
+use bode_core::map::{MapSettings, MapUrl};
 use bode_core::settings::{GroupFilters, PrinterSettings};
 use common::fresh_store;
 
@@ -55,12 +55,21 @@ async fn maps_start_on_without_a_url_and_round_trip() {
     let (store, _dir) = fresh_store().await;
     assert_eq!(
         store.map_settings().await.unwrap(),
-        (true, MapUrl::default())
+        MapSettings {
+            enabled: true,
+            url: MapUrl::default()
+        }
     );
 
     let url = MapUrl("https://maps.example/{team_id}.png".to_string());
     store.set_map_settings(false, &url).await.unwrap();
-    assert_eq!(store.map_settings().await.unwrap(), (false, url));
+    assert_eq!(
+        store.map_settings().await.unwrap(),
+        MapSettings {
+            enabled: false,
+            url
+        }
+    );
 
     store
         .set_map_settings(true, &MapUrl::default())
@@ -68,7 +77,10 @@ async fn maps_start_on_without_a_url_and_round_trip() {
         .unwrap();
     assert_eq!(
         store.map_settings().await.unwrap(),
-        (true, MapUrl::default())
+        MapSettings {
+            enabled: true,
+            url: MapUrl::default()
+        }
     );
 }
 
