@@ -17,7 +17,8 @@ use tokio::sync::{Notify, watch};
 use tokio_stream::wrappers::WatchStream;
 
 /// How often to refresh without a trigger. Only a safety net: the triggers
-/// (event feed, deliveries, print jobs) are the fast path.
+/// (event feed, deliveries, saving the connection or group filters, a new
+/// contest) are the fast path.
 const REFRESH_INTERVAL: Duration = Duration::from_secs(5);
 
 /// The pause after every refresh, so a burst of events costs one refresh per
@@ -99,8 +100,9 @@ impl Tracker {
         }
     }
 
-    /// Forgets every ticket and print job, for a new contest on a DOMjudge
-    /// that reuses balloon ids. Balloons then count as new again.
+    /// Forgets every ticket, print job and first solve (see
+    /// [`Store::clear_contest`]), for a new contest on a DOMjudge that reuses
+    /// balloon ids. Balloons then count as new again.
     pub async fn start_new_contest(&self) -> anyhow::Result<()> {
         let _refreshing = self.refreshing.lock().await;
         self.store.clear_contest().await?;

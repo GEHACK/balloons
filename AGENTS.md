@@ -26,11 +26,11 @@ just --list                                                 # local DOMjudge, fa
 ## Architecture
 - `crates/core` (`bode-core`): shared types and pure logic (balloon, snapshot, settings, scan, map, print_job, domjudge DTOs). Compiled natively and to wasm.
 - `crates/backend` (`bode-backend`): server-only logic.
-  - `tracker.rs` refreshes from DOMjudge (every 5 s, or on a trigger from `event_feed.rs`, deliveries and print jobs) and publishes a `Snapshot` on a `watch` channel.
-  - `first_solve.rs` decides holds.
+  - `tracker.rs` refreshes from DOMjudge (every 5 s, or on a trigger from `event_feed.rs`, deliveries, saving the connection or group filters, or a new contest) and publishes a `Snapshot` on a `watch` channel. It applies the holds; print jobs are published separately via `publish_print_jobs`, with no refresh.
+  - `first_solve.rs` computes each problem's first solve, or `Waiting` while it isn't certain.
   - `store.rs` is the SQLite store (sqlx). `Store::open` applies `migrations/` via `sqlx::migrate!()`.
   - `printing.rs` is the print queue, `ticket.rs` the Typst render, `printer.rs` the ESC/POS over TCP.
-  - `print_jobs.rs`, `maps.rs`, `domjudge.rs` (HTTP client), `csrf.rs`.
+  - `print_jobs.rs`, `maps.rs`, `domjudge.rs` (HTTP client), `csrf.rs`, `clock.rs` (local time for tickets and records).
 - `crates/app` (`bode`): Dioxus 0.7 fullstack.
   - `main.rs` holds the `Route` enum (`/` Balloons, `/settings` Settings). With the `server` feature, `main` calls `server::run`.
   - `server.rs` starts Store, Tracker, Printing and the event feed once, then builds the axum router with the CSRF middleware.

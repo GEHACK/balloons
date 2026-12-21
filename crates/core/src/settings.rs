@@ -48,7 +48,8 @@ impl DomjudgeConnection {
 pub struct GroupFilters {
     /// Balloons of these groups aren't shown at all, nor printed.
     pub hidden: HashSet<String>,
-    /// Solves of these groups never count as first solve.
+    /// Solves of these groups never count as first solve. Hidden groups are
+    /// excluded from first solve too.
     pub no_first_solve: HashSet<String>,
 }
 

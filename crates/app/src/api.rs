@@ -169,7 +169,7 @@ pub async fn test_print_ticket(template: String) -> Result<(), ServerFnError> {
     printing.test_print(template).await.map_err(server_error)
 }
 
-/// Empties the ticket and print job records, for a new contest.
+/// Empties the ticket, print job and first solve records, for a new contest.
 #[post("/api/settings/new-contest", tracker: Extension<Arc<Tracker>>)]
 pub async fn start_new_contest() -> Result<(), ServerFnError> {
     tracker.start_new_contest().await.map_err(server_error)

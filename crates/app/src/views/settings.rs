@@ -305,7 +305,7 @@ fn PrintJobsForm(enabled: bool) -> Element {
     }
 }
 
-/// Forgets tickets and print jobs. Asks twice, because it can't be undone.
+/// Forgets tickets, print jobs and first solves. Asks twice, because it can't be undone.
 #[component]
 fn NewContest() -> Element {
     let toasts = use_toasts();

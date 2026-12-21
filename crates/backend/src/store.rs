@@ -222,6 +222,8 @@ impl Store {
 
     /// Gives these balloons a row, and returns the ones that had none. Opens
     /// a write transaction only when some have none: it runs on every refresh.
+    /// Besides new balloons, hidden ones and the shown ones when automatic
+    /// printing is switched on get a row too, so they never print later.
     pub async fn mark_seen(&self, balloon_ids: &[u32]) -> Result<Vec<u32>, sqlx::Error> {
         let known = self.tickets().await?;
         let unknown: Vec<u32> = balloon_ids

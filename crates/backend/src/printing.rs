@@ -216,10 +216,9 @@ impl Printing {
         tokio::task::spawn_blocking(move || print_png(&settings, &png)).await?
     }
 
-    /// With automatic printing on, queues every balloon Bode hasn't seen yet
-    /// and that was submitted recently: a balloon that shows up late (a
-    /// DOMjudge setting changed, another contest) is a new balloon for Bode,
-    /// but not a new solve.
+    /// With automatic printing on, queues the balloons [`to_print`] picks: a
+    /// balloon that shows up late (a DOMjudge setting changed, another contest)
+    /// is a new balloon for Bode, but not a new solve.
     async fn print_new_balloons(self: Arc<Self>) {
         let mut updates = self.tracker.updates();
         while let Some(snapshot) = updates.next().await {
@@ -253,7 +252,8 @@ impl Printing {
 /// before) that were submitted within `AUTO_PRINT_WINDOW` of `now`, or were
 /// `held` for their problem's first solve, or are that first solve, however
 /// long ago: judging that takes long is how a hold comes about, and the first
-/// solve is the one whose judging held the rest. At most one per problem.
+/// solve is the one whose judging held the rest; there is at most one first
+/// solve per problem.
 /// A delivered balloon never needs a ticket, e.g. one handed out while Bode
 /// was down.
 pub fn to_print(balloons: &[Balloon], new: &[u32], now: f64, held: &HashSet<u32>) -> Vec<u32> {
