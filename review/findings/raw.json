@@ -1,0 +1,1784 @@
+[
+ {
+  "title": "Settings types expose a normalize-then-validate protocol that three layers each re-assemble",
+  "files": [
+   "crates/core/src/settings.rs:15-44",
+   "crates/core/src/settings.rs:100-132",
+   "crates/core/src/map.rs:14-40",
+   "crates/app/src/api.rs:94-145",
+   "crates/app/src/views/settings.rs:112-122",
+   "crates/app/src/views/settings.rs:208-218",
+   "crates/app/src/views/settings.rs:449-456",
+   "crates/backend/src/domjudge.rs:28-36"
+  ],
+  "lens": "responsibilities",
+  "principle": "parse-dont-validate; deep-modules (interface should hide the ordering rule)",
+  "smell": "Shotgun surgery / temporal coupling",
+  "evidence": "core: `PrinterSettings::validate` checks `if self.auto_print && self.address.is_empty()` (untrimmed) and `host_port()` accepts \"  \" as host.\nui:   `let settings = PrinterSettings{..}.normalized(); if let Err(p) = settings.validate() {..}`\napi:  `let settings = settings.normalized(); settings.validate().map_err(ServerFnError::new)?;`\napi:  `let url = url.normalized(); url.validate()...`   (map)\nbackend: `let connection = connection.normalized(); connection.validate().map_err(anyhow::Error::msg)?;`\napi:  `store.set_group_filters(&filters.normalized())` (normalize only)",
+  "cost": "Correctness of `validate()` silently depends on `normalized()` having run first (a blank address \"  \" with auto_print passes `validate()` unnormalized). Seven call sites in three layers (browser form x3, server fn x2, backend Config::from_settings) each have to remember both steps and their order; adding a fourth settings form or rule means touching all of them. Core owns the rule but not the protocol.",
+  "proposal": "Replace the pair with one core step per type: `PrinterSettings::parse(self) -> Result<Self, String>` (and same for DomjudgeConnection, MapUrl; GroupFilters keeps infallible `normalized`), which trims then validates and returns the clean value with the identical messages. Make `normalized` private. UI and server both call `parse` once; `Config::from_settings` calls `connection.parse()`.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/core/tests/settings.rs",
+   "crates/core/tests/map.rs",
+   "crates/backend/tests/domjudge_config.rs"
+  ],
+  "severity": "P2",
+  "confidence": 0.8,
+  "src": "RespCore.0"
+ },
+ {
+  "title": "\"Which teams are filtered by group\" is implemented twice, in core and in backend",
+  "files": [
+   "crates/core/src/balloon.rs:46-96",
+   "crates/core/src/balloon.rs:112-114",
+   "crates/backend/src/first_solve.rs:18-33",
+   "crates/core/src/settings.rs:46-70"
+  ],
+  "lens": "responsibilities",
+  "principle": "single source of truth for a rule; SRP (GroupFilters owns the meaning of its sets)",
+  "smell": "Feature envy / divergent change",
+  "evidence": "core balloon.rs: `any_in(groups, &filters.hidden)` over a `team_groups` map built from `teams`, a missing team is visible.\nbackend first_solve.rs: `t.group_ids.iter().any(|g| filters.hidden.contains(g) || filters.no_first_solve.contains(g))` over `teams`, a missing team counts.\ncore GroupFilters docs: hidden = \"aren't shown at all, nor printed\"; no_first_solve = \"never count as first solve\".",
+  "cost": "The implicit rule `hidden => also excluded from first solve` and the rule `team unknown => not filtered` are encoded in two crates by two different traversals of Team.group_ids; GroupFilters, which defines the two sets, says nothing about the implication. Changing filter semantics (a third set, or group-intersection logic) means two edits that must stay in sync; the first_solve.rs copy is the one that decides holds and so is the costlier to get wrong.",
+  "proposal": "Move the predicate to the type that owns the sets: `GroupFilters::hides(&self, groups: &[String]) -> bool` and `GroupFilters::excludes_from_first_solve(&self, groups: &[String]) -> bool` (hidden implies excluded, documented once). `from_domjudge` and `excluded_teams` call them; delete the private `any_in`.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/core/tests/balloon.rs",
+   "crates/backend/tests/first_solve.rs (excluded_teams_neither_hold_nor_win)"
+  ],
+  "severity": "P2",
+  "confidence": 0.7,
+  "src": "RespCore.1"
+ },
+ {
+  "title": "Scan resolution (code -> deliver / already done / problem) lives in a wasm-only UI component, next to a pure parser in core",
+  "files": [
+   "crates/app/src/components/scan_box.rs:259-300",
+   "crates/app/src/components/scan_box.rs:56-85",
+   "crates/core/src/scan.rs:1-30"
+  ],
+  "lens": "responsibilities",
+  "principle": "functional core / imperative shell; SRP by actor",
+  "smell": "Misplaced logic (logic that belongs in core)",
+  "evidence": "fn outcome(text, balloons: &[Balloon], print_jobs: Option<&[PrintJob]>) -> Outcome {\n    let found = match scan::parse(text) {\n        None => return Outcome::Problem(format!(\"\\\"{text}\\\" is not a Bode code. Scan it again.\")),\n        Some(Code::Balloon(id)) => balloons.iter().find(|b| b.id == id).map(|b| (Item::Balloon(b.clone()), b.done))...\n        Some(Code::PrintJob(id)) => { let Some(print_jobs) = print_jobs else { return Outcome::Problem(format!(\"P{id} is a print job, and print jobs are turned off ...\")) }; ...",
+  "cost": "The operator-facing rules of a scan (unknown code, missing balloon, print jobs off, already delivered) depend only on core types (Balloon, PrintJob, Code) but sit in a component that has no tests (crates/app has none) and cannot be exercised natively. core/scan.rs owns half of the rule (parsing) and the app owns the other half. Only the countdown state (`Delivery::Countdown`) is genuinely UI.",
+  "proposal": "Extract Function into core: `scan::resolve<'a>(text, &'a [Balloon], Option<&'a [PrintJob]>) -> Resolved<'a>` with `enum Resolved<'a> { Deliver(Scanned<'a>), AlreadyDelivered(Scanned<'a>), Problem(String) }` and `enum Scanned<'a> { Balloon(&'a Balloon), PrintJob(&'a PrintJob) }`, messages unchanged. `scan_box::outcome` becomes a 5-line mapping that clones into `Item` and adds `Delivery::Countdown(COUNTDOWN)`. Add core tests for the four problem branches.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/core/tests/scan.rs (parse only)"
+  ],
+  "severity": "P2",
+  "confidence": 0.75,
+  "src": "RespCore.2"
+ },
+ {
+  "title": "Barcode code format: parsing in core::scan, formatting scattered over four places (and absent for B)",
+  "files": [
+   "crates/core/src/scan.rs:5-30",
+   "crates/core/src/print_job.rs:18-25",
+   "crates/backend/src/print_jobs.rs:96-120",
+   "crates/app/src/components/scan_box.rs:262-296",
+   "templates/balloon.typ:153"
+  ],
+  "lens": "responsibilities",
+  "principle": "single source of truth (one module owns a wire format)",
+  "smell": "Shotgun surgery",
+  "evidence": "core print_job.rs: `pub fn code(id: u32) -> String { format!(\"P{id}\") }`\ncore scan.rs: `'B' => Some(Code::Balloon(id)), 'P' => Some(Code::PrintJob(id))`\nbackend print_jobs.rs: `format!(\"updating print job P{id}\")`, `\"there is no print job P{id}\"`\napp scan_box.rs: `\"P{id} is a print job...\"`, `\"There's no balloon B{id}...\"`\ntemplates/balloon.typ: `#code128(\"B\" + ticket-id)`",
+  "cost": "The `P`/`B` prefix is the contract between printed barcodes and the scanner. Only the P half has a formatter in core and even that is bypassed by literals in backend and app; B has none (typst template owns it). Round-trip consistency of parse vs format is untested.",
+  "proposal": "Add `impl Display for scan::Code` (\"B12\" / \"P3\"), make `PrintJob::code` and `print_job::code` delegate to it, and use `Code::PrintJob(id)`/`Code::Balloon(id)` in the message sites. Add a core test that `parse(&code.to_string()) == Some(code)`. The typst literal stays (template is operator-editable) but is documented as the second owner.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/core/tests/scan.rs",
+   "crates/core/tests/print_job.rs",
+   "crates/backend/tests/print_jobs.rs"
+  ],
+  "severity": "P3",
+  "confidence": 0.6,
+  "src": "RespCore.3"
+ },
+ {
+  "title": "Snapshot is a core type but only one of its three update paths lives in core",
+  "files": [
+   "crates/core/src/snapshot.rs:34-52",
+   "crates/backend/src/tracker.rs:76-98",
+   "crates/backend/src/tracker.rs:128-166",
+   "crates/backend/src/tracker.rs:196-212"
+  ],
+  "lens": "responsibilities",
+  "principle": "information hiding / cohesion (type owns the invariants of its mutation)",
+  "smell": "Feature envy",
+  "evidence": "core: `Snapshot::merge(&mut self, new) -> bool` (keeps balloons+frozen on error, always takes print_jobs)\ntracker.rs: `fn apply_tickets(balloons: &mut [Balloon], tickets) -> bool` writes `balloon.ticket`\ntracker.rs publish_print_jobs: `self.sender.send_if_modified(|current| { let changed = current.print_jobs != jobs; current.print_jobs = jobs; changed })`\ntracker.rs run: `self.sender.send_if_modified(|current| current.merge(new))`",
+  "cost": "The snapshot has three independently triggered writers (DOMjudge refresh, ticket state, print jobs), but the rule 'what a partial update may overwrite' is only written down for one. Two of the closures hand-roll the \"return whether it changed\" contract that `send_if_modified` needs, and `apply_tickets` is a private function of the tracker that mutates a core `Balloon` field it does not own. A new field on Snapshot means working out which path owns it by reading all of tracker.rs.",
+  "proposal": "Move Method into core next to `merge`: `Snapshot::apply_tickets(&mut self, &HashMap<u32, Ticket>) -> bool` and `Snapshot::set_print_jobs(&mut self, Option<Vec<PrintJob>>) -> bool`. Tracker closures become `|s| s.apply_tickets(&t)` / `|s| s.set_print_jobs(jobs)`. Core tests then cover each mutation without a Tracker.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/core/tests/snapshot.rs",
+   "crates/backend/tests/tracker.rs"
+  ],
+  "severity": "P3",
+  "confidence": 0.55,
+  "src": "RespCore.4"
+ },
+ {
+  "title": "The hold/flag decision is a pure rule inside an IO function, apart from the other contest rules in first_solve.rs",
+  "files": [
+   "crates/backend/src/tracker.rs:222-285",
+   "crates/backend/src/first_solve.rs:35-70",
+   "crates/backend/src/printing.rs:222-243",
+   "crates/core/src/balloon.rs:28-36"
+  ],
+  "lens": "responsibilities",
+  "principle": "functional core, imperative shell; SRP by actor (contest rules vs DOMjudge IO vs store)",
+  "smell": "Long function / divergent change",
+  "evidence": "settle_first_solves: fetches submissions+judgements (HTTP), calls `first_solves`, then:\n    balloons.retain(|b| { let hold = !b.done && waiting.contains(&b.problem_id) && !excluded.contains(b.team_id.as_str()); if hold { held.push((b.id, b.problem_label.clone())); } !hold });\n  ... `store.record_first_solves(&found, filters, client.config())` ... `b.first_solve = settled.get(&b.problem_id) == Some(&b.team_id)`",
+  "cost": "Contest rules are split three ways: first-solve standing in backend/first_solve.rs (tested directly), the hold/delivered/excluded rule and `Balloon.first_solve` flagging inside tracker.rs (only reachable through a fake DOMjudge), and the auto-print window half in core (`submitted_within`, unknown time = recent) and half in backend (`AUTO_PRINT_WINDOW`, `to_print`). Everything depends only on core types; first_solve.rs needs jiff, which is why it is not in core, but that does not require the decision to stay inside the HTTP function. Also `to_print`'s doc says 'At most one per problem' while the code has no such dedupe (stale since bd35152).",
+  "proposal": "Extract Function in backend/first_solve.rs: `settle(balloons: &mut Vec<Balloon>, settled: &HashMap<String,String>, standings: HashMap<String,FirstSolve>, excluded: &HashSet<&str>) -> Settlement { found: Vec<(String,String)>, held: Vec<(u32,String)> }`, applying the first_solve flag and hold filter; `settle_first_solves` keeps only fetch/record. Fix the `to_print` doc. Do not move jiff-dependent code to core (new dependency, crosses boundary).",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/backend/tests/first_solve.rs",
+   "crates/backend/tests/tracker.rs",
+   "crates/backend/tests/printing.rs"
+  ],
+  "severity": "P2",
+  "confidence": 0.65,
+  "src": "RespCore.5"
+ },
+ {
+  "title": "PrintJob display rule 'show the machine once' is split between core and two UI sites",
+  "files": [
+   "crates/core/src/print_job.rs:27-36",
+   "crates/app/src/components/print_job_card.rs:8-12",
+   "crates/app/src/components/scan_box.rs:76-84"
+  ],
+  "lens": "responsibilities",
+  "principle": "single source of truth for a presentation rule next to its data",
+  "smell": "Duplicate code (same rule, complement form)",
+  "evidence": "core recipient: `(None, Some(ip)) => format!(\"machine {ip}\")`\ncard:  `match (&job.team_name, &job.ip) { (Some(_), Some(ip)) => format!(\"machine {ip} \u00b7 \"), _ => String::new() }`\nscan:  `Some(ip) if j.team_name.is_some() => format!(\"machine {ip}\"), _ => format!(\"received {}\", j.received_at)`",
+  "cost": "Core already decides how to name a job's recipient; the rule that the machine appears in the title when the team is unknown and in the detail line when it is known is only visible by reading three files. Changing the wording (\"machine\" -> \"PC\") means three edits, one in another crate.",
+  "proposal": "Add `PrintJob::machine_detail(&self) -> Option<String>` in core (the ip phrase when a team name is known) and use it in both UI sites; `recipient` stays. Small and only worth doing together with the scan-resolution extraction.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/core/tests/print_job.rs"
+  ],
+  "severity": "P3",
+  "confidence": 0.5,
+  "src": "RespCore.6"
+ },
+ {
+  "title": "settle_first_solves mixes HTTP fetches, store writes and the hold/flag decision",
+  "files": [
+   "crates/backend/src/tracker.rs:254-318",
+   "crates/backend/src/first_solve.rs:1-70"
+  ],
+  "lens": "responsibilities",
+  "principle": "SRP (contest-rules actor vs DOMjudge/SQLite IO), functional core / imperative shell",
+  "smell": "Long Function",
+  "evidence": "let excluded = excluded_teams(teams, filters);\nif balloons.iter().any(|b| !settled.contains_key(&b.problem_id) && !excluded.contains(b.team_id.as_str())) {\n    let submissions = client.fetch_submissions().await...;\n    let standings = first_solves(&submissions, &judgements, &excluded)...;\n    for (problem, standing) in standings { if settled.contains_key(&problem) { continue; } match standing { FirstSolve::Team(team) => { found.push(..); settled.insert(problem, team); } FirstSolve::Waiting => { waiting.insert(problem); } } }\n    if !found.is_empty() { store.record_first_solves(&found, filters, client.config()).await...; }\n    balloons.retain(|b| { let hold = !b.done && waiting.contains(&b.problem_id) && !excluded.contains(b.team_id.as_str()); ... });\n}\nfor b in balloons.iter_mut() { b.first_solve = settled.get(&b.problem_id) == Some(&b.team_id); }",
+  "cost": "The contest rules (a settled first solve never moves; delivered or excluded-team balloons are never held; only balloons of teams that can be first trigger the submission fetch) are rule code buried between three awaits in the tracker. They are only testable through the fake DOMjudge HTTP server in tests/tracker.rs, while tests/first_solve.rs covers only the half of the rule that already lives in first_solve.rs. The \"is this team excluded\" rule is applied in three places (fetch predicate, hold predicate, first_solves filter).",
+  "proposal": "Extract Function into first_solve.rs, pure: `settle(settled: &HashMap<String,String>, standings: HashMap<String,FirstSolve>) -> Settlement { found: Vec<(String,String)>, waiting: HashSet<String> }`, plus `is_held(&Balloon, &waiting, &excluded)` and `flag_first_solves(&mut [Balloon], &settled)`, and a `needs_standings(balloons, settled, excluded)` predicate. The tracker keeps only fetch / record_first_solves / retain and calls these. Add direct pure tests in tests/first_solve.rs; keep the tracker tests as end-to-end.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "tests/tracker.rs (refresh, held tests ~213-309)",
+   "tests/first_solve.rs",
+   "tests/auto_print.rs"
+  ],
+  "severity": "P2",
+  "confidence": 0.75,
+  "src": "RespBackend.0"
+ },
+ {
+  "title": "tracker.rs holds a second module: the DOMjudge-to-Snapshot pipeline plus DOMjudge calls that don't use Tracker",
+  "files": [
+   "crates/backend/src/tracker.rs:111-130",
+   "crates/backend/src/tracker.rs:211-363",
+   "crates/app/src/api.rs:105-111"
+  ],
+  "lens": "responsibilities",
+  "principle": "SRP (publishing state vs DOMjudge sync), feature envy",
+  "smell": "Divergent Change / Feature Envy",
+  "evidence": "pub async fn refresh(store: &Store) -> (Snapshot, Vec<u32>)   // free fn\npub async fn groups(store: &Store) -> anyhow::Result<Option<Vec<Group>>>   // called by app as bode_backend::tracker::groups\npub(crate) async fn client(store: &Store) -> anyhow::Result<Option<Client>>\nasync fn fetch(store: &Store) -> ...   // also does store.mark_seen(&hidden) for print policy\nasync fn settle_first_solves(...)\n// and Tracker::set_delivered builds its own client and talks to DOMjudge",
+  "cost": "One file answers to two actors: the DOMjudge API shape/contest rules (refresh, fetch, settle, groups, client, set_delivered) and the in-memory publication state (watch channel, `printing` set, `held` set, print-job publishing). `groups` and `refresh` take only a Store and have nothing to do with Tracker, yet are reached as `tracker::groups`. `fetch` also owns the printing policy \"hidden balloons count as seen\" (a third place besides Printing::print_new_balloons and Store::set_printer_settings that decides what is `seen`). The in-flight `printing` set lives in Tracker though Printing is its only writer. Mutation survivors (Tracker::held, finish_printing, tickets, start_new_contest -> Ok(()), groups, apply_tickets) show the publisher half is weakly pinned, so any restructuring there needs characterization tests first.",
+  "proposal": "Move Module: new `sync.rs` (name by taste) with `refresh`, `fetch`, `settle_first_solves`, `groups`, `client` and a `set_balloon_delivered(store, id, delivered)`; Tracker keeps publishing, `held`, `printing`, `start_new_contest` and delegates. Return a small `Fetched { snapshot, held_ids }` instead of the `(Snapshot, Vec<u32>)` tuple. Update tests/tracker.rs imports and api.rs. Do it after the pure-decision extraction above.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "tests/tracker.rs",
+   "tests/auto_print.rs"
+  ],
+  "severity": "P3",
+  "confidence": 0.5,
+  "src": "RespBackend.1"
+ },
+ {
+  "title": "Rule \"first solves are only valid for one (contest, filters) pair\" is spread over four DELETEs in store.rs",
+  "files": [
+   "crates/backend/src/store.rs:44-72",
+   "crates/backend/src/store.rs:175-203",
+   "crates/backend/src/store.rs:206-218",
+   "crates/backend/src/store.rs:374-390"
+  ],
+  "lens": "responsibilities",
+  "principle": "Deep modules / one owner for an invariant; DRY of a rule",
+  "smell": "Shotgun Surgery",
+  "evidence": "// set_domjudge_config\nlet same_contest = self.domjudge_config().await?.is_some_and(|old| old.same_contest(config));\n...if !same_contest { sqlx::query!(\"DELETE FROM first_solves\")...}\n// record_first_solves\nlet same_contest = self.domjudge_config().await?.is_some_and(|now| now.same_contest(config));\nif !same_contest || self.group_filters().await? != *filters { sqlx::query!(\"DELETE FROM first_solves\").execute(&self.pool)...}\n// clear_contest: DELETE FROM first_solves, tickets, print_jobs\n// set_group_filters: if changed { DELETE FROM first_solves }",
+  "cost": "The invalidation key (server+contest, group filters) is encoded three times: on save of the connection, on save of the filters, and again as a stale-write check in record_first_solves. The `same_contest` lookup is copied verbatim twice. If a new input ever changes who can be a first solve, three methods must be found and edited, and forgetting record_first_solves reintroduces the already-fixed race (commit 2103891). set_domjudge_config and set_group_filters also read the old value outside their transaction.",
+  "proposal": "Extract Method: private `forget_first_solves(conn: &mut SqliteConnection)` used by all four sites, and private `async fn stored_contest_is(&self, config) -> bool` for the duplicated `is_some_and(same_contest)`. Document once, on the Store, the invalidation rule and that record_first_solves re-validates. Optionally read the old config/filters inside the transaction. Do not change the commit-then-recheck ordering of record_first_solves (tests/store.rs 240-275 pin it).",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "tests/store.rs (record_first_solves*, clear_contest*)",
+   "tests/domjudge_config.rs"
+  ],
+  "severity": "P2",
+  "confidence": 0.65,
+  "src": "RespBackend.2"
+ },
+ {
+  "title": "\"Keep the published print jobs when the read fails\" is written twice in Tracker",
+  "files": [
+   "crates/backend/src/tracker.rs:85-92",
+   "crates/backend/src/tracker.rs:162-182"
+  ],
+  "lens": "responsibilities",
+  "principle": "DRY of a rule, deep module (one error policy for print-job reads)",
+  "smell": "Duplicated Code",
+  "evidence": "// run\nnew.print_jobs = match self.print_jobs().await {\n    Ok(jobs) => jobs,\n    Err(e) => { eprintln!(\"reading print jobs: {e:#}\"); self.sender.borrow().print_jobs.clone() }\n};\n// publish_print_jobs\nmatch self.print_jobs().await {\n    Ok(jobs) => { self.sender.send_if_modified(|current| { let changed = current.print_jobs != jobs; current.print_jobs = jobs; changed }); }\n    Err(e) => eprintln!(\"reading print jobs: {e:#}\"),\n}",
+  "cost": "Same rule (on a read error keep what is published, log with the same text) in two shapes; changing the log or fallback means two edits. `tickets()` next to it has a different policy (empty map, `{e}` not `{e:#}`), so a reader cannot tell which is intentional.",
+  "proposal": "Extract Method: `async fn print_jobs_or_published(&self) -> Option<Vec<PrintJob>>` that logs and falls back to `self.sender.borrow().print_jobs.clone()`. `run` assigns it; `publish_print_jobs` becomes a send_if_modified that sets it (falling back yields changed == false, same as today).",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "tests/print_jobs.rs",
+   "tests/tracker.rs"
+  ],
+  "severity": "P3",
+  "confidence": 0.8,
+  "src": "RespBackend.3"
+ },
+ {
+  "title": "Printing: test_print races the queue, and the printer settings read / send-with-retry are spread over the module",
+  "files": [
+   "crates/backend/src/printing.rs:92-131",
+   "crates/backend/src/printing.rs:155-193",
+   "crates/backend/src/printing.rs:195-222"
+  ],
+  "lens": "responsibilities",
+  "principle": "SRP (queue policy vs printer IO), deep modules",
+  "smell": "Long Function / Duplicated Code",
+  "evidence": "// shortcut: bypasses the queue, so it can race a ticket being printed; ...\npub async fn test_print(&self, template: String) -> anyhow::Result<()> {\n    let png = self.check_template(template).await?;          // reads printer_settings (width)\n    let settings = self.store.printer_settings().await.context(\"reading the printer settings\")?;  // reads again\n    self.send(&settings, &Arc::new(png)).await\n}\n// print_with_retries also reads settings + host_port check + prepares ticket + map + template + render + retry loop; print_new_balloons reads them a 4th time with its own eprintln",
+  "cost": "H6 confirmed: `run` is the only serialiser (one ticket at a time) but `send` is also called directly by test_print, so an operator test print can open a second connection to the printer mid-ticket. `print_with_retries` (~40 lines) interleaves preparing (snapshot lookup, settings, map, template), rendering and the hand-rolled retry loop, and printer_settings is fetched with three different error contexts. Mutants test_print -> Ok(()), check_template, Printing::map survive: this area has no direct tests. Refinement: routing test prints through the queue is not a small change, because the queue item is a balloon id gated by tracker.start_printing (balloon must be in the snapshot); a sample ticket has neither.",
+  "proposal": "Behaviour-preserving part: Extract Method `printer_settings(&self)` (one context string) for the three read sites, and split print_with_retries into `render_ticket(balloon_id) -> (PrinterSettings, Arc<Vec<u8>>)` and a generic `retry(delays, || send)` helper, keeping test_print single-shot. Behaviour-changing part (needs operator approval): serialise all printer access with one `tokio::sync::Mutex<()>` taken inside `send` (smaller than a queue item enum for samples), so a test print waits for the current ticket instead of racing it. Add tests that kill the test_print/check_template survivors first.",
+  "behaviour_preserving": false,
+  "crosses_boundary": "none (H6 behaviour change needs explicit yes)",
+  "tests_covering": [
+   "tests/printer.rs",
+   "tests/auto_print.rs",
+   "tests/printing.rs"
+  ],
+  "severity": "P2",
+  "confidence": 0.6,
+  "src": "RespBackend.4"
+ },
+ {
+  "title": "Settings rules live in api.rs (untested, UI crate) while print_jobs.rs and Config::from_settings show the backend pattern",
+  "files": [
+   "crates/app/src/api.rs:100-190",
+   "crates/backend/src/printing.rs:155-181",
+   "crates/backend/src/store.rs:111-130"
+  ],
+  "lens": "responsibilities",
+  "principle": "Layering / feature envy; deep modules",
+  "smell": "Feature Envy / Inconsistent layering",
+  "evidence": "// api.rs set_ticket_template\nif template.trim().is_empty() { return Err(..\"The template is empty. Use Restore default...\") }\nprinting.check_template(template.clone()).await...;\nstore.set_ticket_template((template != DEFAULT_TEMPLATE).then_some(template.as_str()))...\n// api.rs set_printer_settings\nlet ids: Vec<u32> = tracker.snapshot().balloons.iter().map(|b| b.id).collect();\nstore.set_printer_settings(&settings, &ids)...\n// store.rs\npub async fn set_printer_settings(&self, settings: &PrinterSettings, shown: &[u32])",
+  "cost": "Rules about the ticket template (empty refused, must compile, built-in text stored as None, unset shown as DEFAULT_TEMPLATE) sit in a crate with no tests, next to Printing which already owns check_template and the Renderer. Store::set_printer_settings only works if the caller remembers to pass the snapshot's ids; forget and turning auto-print on prints the whole backlog. Meanwhile print_jobs::set_enabled and Config::from_settings (tests/domjudge_config.rs) show the backend-owned pattern, so there are two conventions.",
+  "proposal": "Move Method: `Printing::set_ticket_template(template)` and `Printing::ticket_template() -> (current, default)` in backend; `Tracker`/`Printing::set_printer_settings(settings)` that takes the shown ids from its own tracker snapshot, then call `store.set_printer_settings`. api.rs functions shrink to extract, call, map_error. Cover with backend tests using fresh_store. (Frontend lens owns the api.rs side of H7.)",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "tests/store.rs (printer settings, mark_seen)",
+   "tests/ticket.rs"
+  ],
+  "severity": "P2",
+  "confidence": 0.55,
+  "src": "RespBackend.5"
+ },
+ {
+  "title": "map_settings returns an anonymous (bool, MapUrl) tuple that crosses Store, Printing and the API",
+  "files": [
+   "crates/backend/src/store.rs:73-88",
+   "crates/backend/src/printing.rs:134-143",
+   "crates/app/src/api.rs:131-146"
+  ],
+  "lens": "responsibilities",
+  "principle": "Rust API guidelines / named concepts",
+  "smell": "Data Clump",
+  "evidence": "pub async fn map_settings(&self) -> Result<(bool, MapUrl), sqlx::Error>\npub async fn set_map_settings(&self, enabled: bool, url: &MapUrl)\n// printing.rs\nlet template = match self.store.map_settings().await { Ok((true, template)) => template, Ok((false, _)) => return None, ...",
+  "cost": "H8 confirmed: the pair is positional in a Store getter, a setter taking two loose args, a server fn and tests (`(false, url)`), so `(true, template)` reads as a match on a bool. A struct would also give H4's normalized/validate step a home.",
+  "proposal": "Introduce Parameter Object `MapSettings { enabled: bool, url: MapUrl }` in bode-core (serde, wasm-safe); change `Store::map_settings/set_map_settings`, `api::map_settings/set_map_settings`, Printing::map, views and tests/store.rs to it. Wire format of the server function changes shape internally only.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "tests/store.rs:55-72",
+   "tests/maps.rs"
+  ],
+  "severity": "P3",
+  "confidence": 0.7,
+  "src": "RespBackend.6"
+ },
+ {
+  "title": "domjudge::Config serves two actors: the HTTP client and the settings-page save rules, and Store depends on the client module",
+  "files": [
+   "crates/backend/src/domjudge.rs:19-85",
+   "crates/backend/src/store.rs:3"
+  ],
+  "lens": "responsibilities",
+  "principle": "SRP / layering",
+  "smell": "Divergent Change",
+  "evidence": "// domjudge.rs\npub struct Config { base_url, user, password, contest_id }\nimpl Config { pub fn from_settings(connection, password, current) ... \"Enter the password again when you change the URL or username.\" ; pub fn same_contest(..); pub fn connection(&self) -> DomjudgeConnection }\n// store.rs\nuse crate::domjudge::Config;",
+  "cost": "The persisted-connection type, the password-merge rule from the settings UI and the DOMjudge REST client all change for different reasons but share one file; the storage layer imports from the client module. Cost is small today (195-line file), so this is only worth doing together with a Store-invalidation cleanup.",
+  "proposal": "Move Module: put `Config` (+ from_settings, same_contest, connection, Debug) into `config.rs` and `use` it from domjudge.rs and store.rs; callers (app api.rs, tests) change import path. No logic change.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "tests/domjudge_config.rs",
+   "tests/store.rs"
+  ],
+  "severity": "P3",
+  "confidence": 0.35,
+  "src": "RespBackend.7"
+ },
+ {
+  "title": "[H7] Server functions hold settings rules (normalize/validate/trigger/merge) that backend modules hold for other settings",
+  "files": [
+   "crates/app/src/api.rs:57-128",
+   "crates/app/src/api.rs:131-146",
+   "crates/backend/src/print_jobs.rs:100-125",
+   "crates/backend/src/domjudge.rs:26-54"
+  ],
+  "lens": "responsibilities",
+  "principle": "layering / SRP by actor (transport vs. contest rules), deep-modules",
+  "smell": "Feature Envy + Inconsistent layering (Shotgun Surgery risk)",
+  "evidence": "api.rs, set_printer_settings:\n    let settings = settings.normalized();\n    settings.validate().map_err(ServerFnError::new)?;\n    let ids: Vec<u32> = tracker.snapshot().balloons.iter().map(|b| b.id).collect();\n    store.set_printer_settings(&settings, &ids).await.map_err(server_error)\nset_map_settings: url.normalized(); url.validate()...; store.set_map_settings(enabled, &url)\nset_group_filters: store.set_group_filters(&filters.normalized())...; tracker.trigger_refresh();\nset_domjudge_connection: store.domjudge_config() -> Config::from_settings(..) -> store.set_domjudge_config(&config) -> tracker.trigger_refresh();\nvs. set_print_jobs_enabled / set_print_job_delivered: one call, bode_backend::print_jobs::set_enabled(&store,&tracker,..)",
+  "cost": "The rule \"normalize and validate before the Store sees it, then tell the tracker\" is enforced by hand in four server functions (validate in api for printer/map, inside backend Config::from_settings for DOMjudge, not at all for filters, trigger_refresh only for two of them). api.rs is the only caller, but a webhook, test or second UI would have to copy it; and none of it is reachable from backend tests (backend/tests/domjudge_config.rs covers only Config::from_settings), the app crate has no tests, so printer/map/filter boundary behaviour is unprotected. printer settings also reach into the tracker snapshot in the transport layer to pass `shown` ids to the store.",
+  "proposal": "Extract Function into a backend module mirroring print_jobs.rs (e.g. `settings.rs`): `save_domjudge_connection(store, tracker, connection, password)`, `save_group_filters(store, tracker, filters)`, `save_printer(store, tracker, settings)` (reads the shown ids itself), `save_map(store, enabled, url)`. Each normalizes, validates (messages unchanged: Error::msg then `{:#}` yields the same text as ServerFnError::new(String)), stores, notifies. Server functions shrink to extract -> call -> `map_err(server_error)`, exactly like set_print_jobs_enabled. Add backend integration tests via common::fresh_store().",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/backend/tests/domjudge_config.rs",
+   "crates/backend/tests/store.rs"
+  ],
+  "severity": "P2",
+  "confidence": 0.8,
+  "src": "RespApp.0"
+ },
+ {
+  "title": "[H7] The ticket-template 'None means built-in' rule is split between two server functions and Printing",
+  "files": [
+   "crates/app/src/api.rs:148-190",
+   "crates/backend/src/printing.rs:105-167",
+   "crates/backend/src/store.rs:89-101"
+  ],
+  "lens": "responsibilities",
+  "principle": "information hiding / deep modules, one actor per rule",
+  "smell": "Feature Envy, Data Clump ((String, String) crossing the API)",
+  "evidence": "ticket_template(): Ok((current.unwrap_or_else(|| DEFAULT_TEMPLATE.to_string()), DEFAULT_TEMPLATE.to_string()))\nset_ticket_template(): if template.trim().is_empty() { return Err(ServerFnError::new(\"The template is empty. ...\")) }\n    printing.check_template(template.clone()).await.map_err(server_error)?;\n    store.set_ticket_template((template != DEFAULT_TEMPLATE).then_some(template.as_str()))\nprinting.rs print_with_retries: renderer.render(&ticket, width, template.as_deref())  // None -> builtin",
+  "cost": "Who knows what 'no custom template' means: Store stores NULL, api.rs getter substitutes DEFAULT_TEMPLATE, api.rs setter maps DEFAULT_TEMPLATE back to NULL, and Printing renders `None` as built-in. A change (e.g. normalising line endings before comparing with the default, or a second built-in) touches api, store and printing. The empty check, compile check and default-collapse are never tested because they live in the transport layer.",
+  "proposal": "Move Method to Printing (it already owns check_template, test_print, the renderer and the store): `Printing::template() -> TicketTemplate { current, default }` (named struct instead of the tuple) and `Printing::save_template(text)` (empty check, compile check, default-to-None). api.rs keeps only base64/data-URL encoding in preview_ticket, which is a legitimate transport concern. Test in backend/tests with a fake printer-free renderer path (check_template needs no printer).",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/backend/tests/printer.rs (indirect, render only)"
+  ],
+  "severity": "P2",
+  "confidence": 0.7,
+  "src": "RespApp.1"
+ },
+ {
+  "title": "[H9] Scan lookup rules live untestably inside the ScanBox component",
+  "files": [
+   "crates/app/src/components/scan_box.rs:244-281",
+   "crates/core/src/scan.rs:1-27",
+   "crates/core/tests/scan.rs:1-33"
+  ],
+  "lens": "responsibilities",
+  "principle": "functional core / imperative shell, SRP (domain decision vs. rendering and timers)",
+  "smell": "Divergent Change, misplaced logic",
+  "evidence": "fn outcome(text: &str, balloons: &[Balloon], print_jobs: Option<&[PrintJob]>) -> Outcome {\n    let found = match scan::parse(text) {\n        None => return Outcome::Problem(format!(\"\\\"{text}\\\" is not a Bode code. Scan it again.\")),\n        Some(Code::Balloon(id)) => balloons.iter().find(|b| b.id == id).map(|b| (Item::Balloon(b.clone()), b.done)).ok_or(...),\n        Some(Code::PrintJob(id)) => { let Some(print_jobs) = print_jobs else { return Outcome::Problem(format!(\"P{id} is a print job, and print jobs are turned off ...\")) }; ... }\n    };\n    match found { Err(m) => Problem(m), Ok((item, true)) => AlreadyDelivered(item), Ok((item,false)) => Delivery{item, state: Countdown(COUNTDOWN)} }",
+  "cost": "Decision table (unreadable code / unknown id / print jobs off / already delivered / deliverable) is core logic next to Dioxus signals, `spawn_forever` and a 30-line JS string. `crates/core/src/scan.rs` already owns `parse` and has direct tests, but this half cannot be tested: app is a binary crate with no tests and `outcome` is private, so no mutation run can see it. ScanBox (395 lines) answers to three actors: scanner-focus hardware (KEEP_FOCUS JS), the delivery workflow (outcome/in_progress), and layout.",
+  "proposal": "Extract Function to core: `scan::resolve(text, &[Balloon], Option<&[PrintJob]>) -> Resolved<'a>` with variants `Unreadable`, `NoBalloon(id)`, `NoPrintJob(id)`, `PrintJobsOff(id)`, `Found { item: Scanned<'a>, done: bool }` (Scanned = Balloon(&Balloon) | PrintJob(&PrintJob)). The component keeps the message wording and the Countdown/Item rendering and maps Resolved to Outcome. Add tests next to core/tests/scan.rs. Keep message text identical.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/core/tests/scan.rs (parse only)"
+  ],
+  "severity": "P2",
+  "confidence": 0.7,
+  "src": "RespApp.2"
+ },
+ {
+  "title": "[H5] Seven settings forms repeat the load-match and save-with-toast flow in one 602-line file",
+  "files": [
+   "crates/app/src/views/settings.rs:14-75",
+   "crates/app/src/views/settings.rs:110-138",
+   "crates/app/src/views/settings.rs:215-229",
+   "crates/app/src/views/settings.rs:352-366",
+   "crates/app/src/views/settings.rs:434-449"
+  ],
+  "lens": "responsibilities",
+  "principle": "DRY-rule-of-three (same rule: how a settings form talks to the server), SRP (page vs. forms vs. shared widgets)",
+  "smell": "Duplicated Code, Large File",
+  "evidence": "Settings(): six times `match x() { Some(Ok(v)) => rsx!{ Form{v} }, Some(Err(e)) => load_error(\"..\", &e), None => rsx!{} }`.\nPrinterForm / PrintJobsForm / GroupFiltersForm / MapForm / DomjudgeForm:\n    saving.set(true);\n    match api::set_xxx(..).await {\n        Ok(()) => toasts.info(\"Xxx saved.\"),\n        Err(e) => toasts.error(api::error_message(&e)),\n    };\n    saving.set(false);",
+  "cost": "Five forms carry the identical busy/toast/error sequence and the page repeats the load block six times; adding an eighth section means copying ~25 lines, and changing the failure handling (e.g. keep inputs on error, log) means five edits. The file also mixes the page, shared widgets (Field, PickerField, SaveButton, load_error) and every form, so 600 lines must be read to touch one.\nNot every form is alike: DomjudgeForm needs success side effects, TicketTemplateForm shows errors inline, NewContest has a confirm step; those must stay out of the helper.",
+  "proposal": "Extract Function without flags: `fn loaded<T>(what: &str, r: Option<Result<T, ServerFnError>>, form: impl FnOnce(T) -> Element) -> Element` and `async fn save(mut saving: Signal<bool>, toasts: Toasts, saved: &str, call: impl Future<Output = Result<(), ServerFnError>>) -> bool` (true on success, so DomjudgeForm adds its side effects after it). Then turn views/settings.rs into views/settings/{mod,domjudge,printer,map,template,...}.rs. If H4's single parse step lands first, the per-form `normalized()+validate()+toasts.error` prelude also disappears. Verify in a browser (no tests exist for app).",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [],
+  "severity": "P2",
+  "confidence": 0.75,
+  "src": "RespApp.3"
+ },
+ {
+  "title": "Station view 'one list always shows' invariant is enforced in three files by hand",
+  "files": [
+   "crates/app/src/prefs.rs:55-70",
+   "crates/app/src/components/header.rs:52-100",
+   "crates/app/src/views/balloons.rs:96-110"
+  ],
+  "lens": "responsibilities",
+  "principle": "make illegal states unrepresentable / one place per rule",
+  "smell": "Shotgun Surgery, Primitive Obsession (three bools)",
+  "evidence": "prefs.rs: // Never come back to a blank page.\n    let both = !prints && !balloons; View { prints: prints || both, balloons: balloons || both, prints_first }\nheader.rs: disabled: view.prints && !view.balloons,  ...  disabled: view.balloons && !view.prints,\nballoons.rs: Kind::Prints => view.prints, Kind::Balloons => view.balloons || !prints_on,   // plus the (prints_on, prints_first) ordering match",
+  "cost": "`View { prints, balloons, prints_first }` can hold the blank state; the guarantee comes from the stored-value repair in prefs, from disabling two buttons in Header and from a `|| !prints_on` special case in Balloons. Changing a rule (e.g. a third list) needs all three plus the hand-built JSON in `set_view` and LOAD to agree. The ordering/filtering `Vec<Kind>` is pure logic inside a 250-line component, untestable.",
+  "proposal": "Encapsulate in prefs.rs: `impl View { fn toggle_prints(self) -> View; fn toggle_balloons(self) -> View; fn lists(self, prints_on: bool) -> Vec<List> }` that keep at least one list and own the ordering. Header calls the toggles, Balloons calls `lists`, load uses the same constructor. Interface gets smaller for callers; no new types needed beyond the `List` enum already named `Kind` in balloons.rs.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [],
+  "severity": "P3",
+  "confidence": 0.5,
+  "src": "RespApp.4"
+ },
+ {
+  "title": "server.rs knows the backend's start-up choreography (construction order, three spawns, queue receiver)",
+  "files": [
+   "crates/app/src/server.rs:55-70"
+  ],
+  "lens": "responsibilities",
+  "principle": "deep modules / information hiding",
+  "smell": "Inappropriate Intimacy (low)",
+  "evidence": "let tracker = Arc::new(Tracker::new(store.clone()));\nlet runner = Arc::clone(&tracker);\ntokio::spawn(async move { runner.run().await });\nlet (follower, feed_store) = (Arc::clone(&tracker), store.clone());\ntokio::spawn(async move { event_feed::follow(&feed_store, &follower).await });\nlet (printing, queue) = Printing::new(store.clone(), Arc::clone(&tracker));\nlet printing = Arc::new(printing);\ntokio::spawn(Arc::clone(&printing).run(queue));",
+  "cost": "The app crate has to know that the tracker, the event feed and the print queue are three never-returning tasks, that Printing::new hands back an mpsc receiver that must be given to `run`, and that Printing::run itself spawns print_new_balloons. A fourth background task means editing the UI crate; the start-up wiring can't be exercised from backend tests. Small cost today, so only worth doing if H2/H6 reshape these types anyway.",
+  "proposal": "Extract a backend entry point, e.g. `bode_backend::start(path) -> anyhow::Result<(Store, Arc<Tracker>, Arc<Printing>)>` containing exactly the current `start()` body; server.rs keeps only the axum router, extensions and CSRF layer. Pure move, no new types.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [],
+  "severity": "P3",
+  "confidence": 0.35,
+  "src": "RespApp.5"
+ },
+ {
+  "title": "Stored-timestamp format is written in two modules and read by a slice in a third (H3)",
+  "files": [
+   "crates/backend/src/clock.rs:1-6",
+   "crates/backend/src/printing.rs:70-80",
+   "crates/backend/src/printing.rs:106-106",
+   "crates/backend/src/print_jobs.rs:84-90",
+   "crates/backend/src/store.rs:249-262",
+   "crates/backend/src/store.rs:294-300",
+   "crates/backend/src/store.rs:407-410"
+  ],
+  "lens": "duplication",
+  "principle": "one source of truth for a rule (DRY of knowledge); primitive obsession",
+  "smell": "Primitive Obsession / Shotgun Surgery",
+  "evidence": "printing.rs:76  .record_printed(balloon_id, &now(\"%Y-%m-%d %H:%M:%S\"))\nprint_jobs.rs:89  &now(\"%Y-%m-%d %H:%M:%S\"),\nstore.rs:409  /// \"YYYY-MM-DD HH:MM:SS\" as \"HH:MM\".\n             fn hours_minutes(at: &str) -> String { at.get(11..16).unwrap_or(at).to_string() }\n(plus doc comments on record_printed and add_print_job repeating the format; printing.rs:106 now(\"%d-%m-%Y %H:%M\") for the ticket)",
+  "cost": "The rule 'times are stored as local `YYYY-MM-DD HH:MM:SS` and shown as `HH:MM`' has a writer (strftime literal x2, in two modules), a reader (byte-index slice 11..16 in store) and three prose copies. Changing the stored format (or fixing the silent `unwrap_or(at)` fallback) means editing all of them, and nothing fails if they drift: the baseline mutants `clock::now -> String::new()/\"xyzzy\"` both survive, so no test pins the format or the HH:MM slice end to end.",
+  "proposal": "Introduce Replace Magic Literal with named functions in clock.rs: `stored_now()` (the stored format), `ticket_time()` (the %d-%m-%Y %H:%M one) and move `hours_minutes` next to them as the one reader of the stored format; make `now(format)` private. Callers keep passing `&str` to the Store so stored text and test call sites (`record_printed(id, \"2026-...\")`) are unchanged. Move `unix_now` (printing.rs:31) into the same module. Add one test that `hours_minutes(&stored_now())` has the HH:MM shape to kill the clock survivors.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none (no schema change, stored text identical)",
+  "tests_covering": [
+   "crates/backend/tests/store.rs (tickets_record_prints_and_failures)",
+   "crates/backend/tests/print_jobs.rs",
+   "crates/backend/tests/printing.rs"
+  ],
+  "severity": "P2",
+  "confidence": 0.7,
+  "src": "DupSrc.0"
+ },
+ {
+  "title": "Normalize-then-validate is a protocol every caller repeats, for three settings types (H4)",
+  "files": [
+   "crates/core/src/settings.rs:15-44",
+   "crates/core/src/settings.rs:91-113",
+   "crates/core/src/map.rs:14-40",
+   "crates/backend/src/domjudge.rs:28-60",
+   "crates/app/src/api.rs:119-145",
+   "crates/app/src/views/settings.rs:114-120",
+   "crates/app/src/views/settings.rs:210-216",
+   "crates/app/src/views/settings.rs:450-455"
+  ],
+  "lens": "duplication",
+  "principle": "parse-dont-validate; DRY-rule-of-three",
+  "smell": "Duplicated Code / Data that must be processed in a fixed order",
+  "evidence": "api.rs:123  let settings = settings.normalized();\n        settings.validate().map_err(ServerFnError::new)?;\napi.rs:140  let url = url.normalized(); url.validate().map_err(ServerFnError::new)?;\ndomjudge.rs:34  let connection = connection.normalized();\n        connection.validate().map_err(anyhow::Error::msg)?;\nviews/settings.rs:118/214/452 (same pair again, client side)\nsettings.rs:29  value.trim().is_empty()   // validate() re-trims what normalized() already trimmed",
+  "cost": "Three types x two sites (UI and server) = six copies of 'normalize, then validate, else show the message'. Order matters (validate on a non-normalized value accepts/rejects differently) and nothing enforces it: `Store::set_printer_settings` and `set_map_settings` accept un-normalized, un-validated values. `DomjudgeConnection::validate` carries a `.trim()` only needed because it can be called on un-normalized data, which no production caller does.",
+  "proposal": "Introduce Parameter Object-style constructor on each type: `fn checked(self) -> Result<Self, String>` (normalize + validate, same messages) in bode-core, and have the 6 call sites call it; keep `validate`/`normalized` private. The server still enforces what the UI pre-checks (trust boundary stays). Do not add a newtype per type unless a later round wants Store to demand the checked form. Existing core tests move from `.validate()` to `.checked()` with identical message assertions.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/core/tests/settings.rs",
+   "crates/core/tests/map.rs",
+   "crates/backend/tests/domjudge_config.rs"
+  ],
+  "severity": "P2",
+  "confidence": 0.65,
+  "src": "DupSrc.1"
+ },
+ {
+  "title": "The 'which teams a group filter affects' rule is spread over four places (core balloon, first_solve, store)",
+  "files": [
+   "crates/core/src/balloon.rs:62-110",
+   "crates/backend/src/first_solve.rs:19-31",
+   "crates/backend/src/tracker.rs:325-340",
+   "crates/backend/src/store.rs:14-17",
+   "crates/backend/src/store.rs:337-393",
+   "crates/core/src/settings.rs:46-72"
+  ],
+  "lens": "duplication",
+  "principle": "DRY of a rule; deep modules",
+  "smell": "Shotgun Surgery / Feature Envy (GroupFilters is a bag of sets)",
+  "evidence": "balloon.rs:82   any_in(groups, &filters.hidden)\nfirst_solve.rs:24  t.group_ids.iter().any(|g| filters.hidden.contains(g) || filters.no_first_solve.contains(g))\ntracker.rs:327  let hidden: Vec<u32> = all_ids.into_iter().filter(|id| !shown.contains(id)).collect();  // hidden-ness inferred by set difference after from_domjudge\nstore.rs:362   HIDDEN => filters.hidden.insert(..), NO_FIRST_SOLVE => ..  (read)  /  store.rs:386 sets = [(HIDDEN,..),(NO_FIRST_SOLVE,..)] (write)",
+  "cost": "The semantics of the two filters ('hidden also never counts for first solve', 'no_first_solve keeps the balloon visible') are encoded as ad-hoc set lookups in two crates, plus the tracker re-derives 'which balloons were hidden' by diffing against from_domjudge's output, plus the filter<->column mapping is written twice in store.rs. Adding or changing a filter kind touches core, first_solve, tracker and both store directions, and `any_in`, `is_hidden` and `team_groups` exist only to serve one of them (each has a single caller).",
+  "proposal": "Move the predicate onto the type: `GroupFilters::hides(&self, group_ids: &[String]) -> bool` and `GroupFilters::excludes_first_solve(&self, group_ids: &[String]) -> bool` (the latter = hides || no_first_solve, documenting the implication once). Inline `any_in`/`is_hidden`/`team_groups` into `from_domjudge`/`excluded_teams`. Leave the store mapping alone unless a third filter appears (rule of two). Keep tracker's diff-based hidden set unless the balloons stay a single pass.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/core/tests/balloon.rs",
+   "crates/backend/tests/first_solve.rs",
+   "crates/backend/tests/store.rs (group_filters_round_trip)"
+  ],
+  "severity": "P3",
+  "confidence": 0.5,
+  "src": "DupSrc.2"
+ },
+ {
+  "title": "'Forget first solves' (H1): the DELETE is four copies, but the real duplicated rule is the invalidation decision, made three different ways",
+  "files": [
+   "crates/backend/src/store.rs:44-70",
+   "crates/backend/src/store.rs:166-203",
+   "crates/backend/src/store.rs:204-215",
+   "crates/backend/src/store.rs:372-385"
+  ],
+  "lens": "duplication",
+  "principle": "DRY of a rule (not of text)",
+  "smell": "Shotgun Surgery",
+  "evidence": "set_domjudge_config:  let same_contest = self.domjudge_config().await?.is_some_and(|old| old.same_contest(config)); ... if !same_contest { DELETE FROM first_solves }\nset_group_filters:   let changed = self.group_filters().await? != *new_filters; ... if changed { DELETE FROM first_solves }\nrecord_first_solves: if !same_contest || self.group_filters().await? != *filters { DELETE FROM first_solves }   // pool, after commit\nclear_contest:       DELETE FROM first_solves   // unconditional, in tx",
+  "cost": "Confirmed but smaller than the hotspot suggests: the `DELETE` statement itself is one line each and git history (2103891) shows record_first_solves was added later as the race guard on purpose. The cost is that 'first solves are valid for (contest, group filters)' is only stated in doc comments; a new input to first-solve decisions (e.g. a third filter, a time zone) must be remembered in three conditionals. record_first_solves' 'same contest and same filters' check mirrors the two writers' 'did it change' checks in inverse.",
+  "proposal": "Extract Method: private `async fn forget_first_solves(db: impl SqliteExecutor<'_>)` for the statement (works for pool and tx), and a private `fn first_solves_valid_for(old: Option<&Config>, old_filters: &GroupFilters, config: &Config, filters: &GroupFilters) -> bool` used by record_first_solves and by the two setters, so the (contest, filters) key lives once. Keep record_first_solves' post-commit check and tx structure as is.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/backend/tests/store.rs (a_first_solve_never_moves_and_is_forgotten_with_the_contest_or_filters, first_solves_found_before_a_save_are_not_kept, clear_contest_forgets_tickets_and_print_jobs_but_not_job_ids)",
+   "crates/backend/tests/domjudge_config.rs"
+  ],
+  "severity": "P3",
+  "confidence": 0.6,
+  "src": "DupSrc.3"
+ },
+ {
+  "title": "Printer settings read four times in printing.rs, and test_print reads them twice (H6 duplication part)",
+  "files": [
+   "crates/backend/src/printing.rs:96-132",
+   "crates/backend/src/printing.rs:155-190",
+   "crates/backend/src/printing.rs:196-212"
+  ],
+  "lens": "duplication",
+  "principle": "DRY of a rule; shallow wrapper",
+  "smell": "Duplicated Code / Middle Man",
+  "evidence": "printing.rs:100  .printer_settings().await.context(\"reading the printer settings\")?;   // print_with_retries\nprinting.rs:160  .printer_settings().await.context(\"reading the printer settings\")?.width_dots;   // check_template\nprinting.rs:175  .printer_settings().await.context(\"reading the printer settings\")?;   // test_print, after check_template already read it\nprinting.rs:204  Err(e) => eprintln!(\"reading the printer settings: {e}\");   // print_new_balloons\nasync fn send(&self, settings: &bode_core::settings::PrinterSettings, png: &Arc<Vec<u8>>) { let (settings, png) = (settings.clone(), png.clone()); spawn_blocking(move || print_png(&settings, &png)).await? }",
+  "cost": "`test_print` = `check_template` (read settings, render) + read settings again + send, so a settings save between the two renders for one width and prints with another address. The same context string is spelled three times, and `send` is a pass-through whose only job is clone-into-spawn_blocking (and which names `bode_core::settings::PrinterSettings` by full path). The retry loop's only caller is print_with_retries, so there is no second copy to unify, just an inlined three-step function.",
+  "proposal": "Extract a private `Printing::printer_settings(&self)` carrying the context once, and make test_print render via a private `render_sample(template, &settings)` so it reads settings once; check_template becomes read-settings + render_sample. Leave `send` and the retry loop alone unless the queue refactor (behaviour change, needs approval) lands. Do not split print_with_retries for the sake of it.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/backend/tests/printing.rs",
+   "crates/backend/tests/auto_print.rs"
+  ],
+  "severity": "P3",
+  "confidence": 0.55,
+  "src": "DupSrc.4"
+ },
+ {
+  "title": "Print-job read/log/keep-old handling written twice in Tracker (H11)",
+  "files": [
+   "crates/backend/src/tracker.rs:86-97",
+   "crates/backend/src/tracker.rs:160-173"
+  ],
+  "lens": "duplication",
+  "principle": "DRY of a rule",
+  "smell": "Duplicated Code",
+  "evidence": "run():  new.print_jobs = match self.print_jobs().await { Ok(jobs) => jobs, Err(e) => { eprintln!(\"reading print jobs: {e:#}\"); self.sender.borrow().print_jobs.clone() } };\npublish_print_jobs():  match self.print_jobs().await { Ok(jobs) => { send_if_modified(|c| { let changed = c.print_jobs != jobs; c.print_jobs = jobs; changed }) } Err(e) => eprintln!(\"reading print jobs: {e:#}\") }",
+  "cost": "Confirmed, with the nuance that the two keep the old jobs by different mechanisms (run copies the published jobs into `new`; publish does nothing). Same message and same intent ('a DB error must not blank the print jobs'), so a change to either (e.g. surfacing the error in the snapshot) must be made twice. Baseline survivor `publish_print_jobs != -> ==` shows the publish path is weakly tested.",
+  "proposal": "Extract Method `async fn current_print_jobs(&self) -> Option<Vec<PrintJob>>` that reads the store, logs on error and falls back to the already published jobs. run() assigns it; publish_print_jobs() uses `send_if_modified(|c| { let changed = c.print_jobs != jobs; c.print_jobs = jobs; changed })` (a fallback value compares equal, so it is a no-op as today). Add a test for publish_print_jobs reporting no change when nothing changed to kill the survivor.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/backend/tests/tracker.rs",
+   "crates/backend/tests/print_jobs.rs"
+  ],
+  "severity": "P3",
+  "confidence": 0.6,
+  "src": "DupSrc.5"
+ },
+ {
+  "title": "The barcode prefix rule ('P<id>' / 'B<id>') is encoded in three places and has no encoder next to its decoder",
+  "files": [
+   "crates/core/src/scan.rs:1-28",
+   "crates/core/src/print_job.rs:18-27",
+   "crates/backend/src/print_jobs.rs:54-62",
+   "templates/balloon.typ:153-153"
+  ],
+  "lens": "duplication",
+  "principle": "one source of truth; rule of three",
+  "smell": "Duplicated Code (knowledge)",
+  "evidence": "scan.rs:23   match prefix { 'B' => Some(Code::Balloon(id)), 'P' => Some(Code::PrintJob(id)), _ => None }\nprint_job.rs:19  pub fn code(id: u32) -> String { format!(\"P{id}\") }\nballoon.typ:153  #code128(\"B\" + ticket-id)",
+  "cost": "The decoder (scan::parse) and the print-job encoder (`print_job::code`, used by the webhook answer and the UI) live in different modules, so renaming the prefix means touching both plus cuproxy's cover.typ contract; the balloon side has no Rust encoder at all (the typst template hard-codes `B`). The app also keeps a parallel `Item::code() -> Code` that rebuilds `Code::PrintJob(j.id)` next to `PrintJob::code() -> String`.",
+  "proposal": "Add `impl Display for Code` in scan.rs (`B41`, `P3`) as the single encoder next to `parse`; `print_job::code(id)` and `PrintJob::code()` become `Code::PrintJob(id).to_string()` (or are deleted in favour of it), with a round-trip test `parse(&c.to_string()) == Some(c)`. The `B` in balloon.typ stays (vendored-template contract) but gets a comment pointing at scan.rs. The webhook JSON answer stays `{\"print_job_id\":\"P<id>\"}`.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none (webhook answer text unchanged)",
+  "tests_covering": [
+   "crates/core/tests/scan.rs",
+   "crates/core/tests/print_job.rs",
+   "crates/backend/tests/print_jobs.rs"
+  ],
+  "severity": "P3",
+  "confidence": 0.45,
+  "src": "DupSrc.6"
+ },
+ {
+  "title": "[H4 confirmed, refined] Settings validation is a forgettable two-step (normalized then validate), run in UI, server fn and backend, with order dependence",
+  "files": [
+   "crates/core/src/settings.rs:16-40",
+   "crates/core/src/settings.rs:92-128",
+   "crates/core/src/map.rs:14-45",
+   "crates/app/src/views/settings.rs:112-122",
+   "crates/app/src/views/settings.rs:208-218",
+   "crates/app/src/views/settings.rs:450-456",
+   "crates/app/src/api.rs:120-146",
+   "crates/backend/src/domjudge.rs:29-36"
+  ],
+  "lens": "duplication",
+  "principle": "parse-dont-validate, DRY-of-a-rule (rule of three: 3 types x 3 call sites)",
+  "smell": "Temporal coupling / shotgun surgery",
+  "evidence": "// UI (views/settings.rs)\nlet connection = DomjudgeConnection {..}.normalized();\nif let Err(problem) = connection.validate() { toasts.error(problem); return; }\n// api.rs\nlet settings = settings.normalized();\nsettings.validate().map_err(ServerFnError::new)?;\n// api.rs map\nlet url = url.normalized(); url.validate().map_err(ServerFnError::new)?;\n// backend/domjudge.rs\nlet connection = connection.normalized();\nconnection.validate().map_err(anyhow::Error::msg)?;\n// core: validate() relies on normalized() having run first:\nif !self.base_url.starts_with(\"http://\") ...  // untrimmed, while the empty check uses .trim()\nif self.auto_print && self.address.is_empty()   // untrimmed",
+  "cost": "DomjudgeConnection, PrinterSettings and MapUrl each need the caller to remember normalized() then validate() in that order; 8 call sites (3 in UI, 3 in api.rs, 1 in Config::from_settings, plus tests) repeat the pair, and validate() gives wrong answers on un-normalized input (a URL with leading space passes the empty check but fails the scheme check). The server re-runs the same check the UI just ran (the UI step only saves a round trip; the message shown is identical). Backend Store::set_printer_settings/set_map_settings accept unvalidated values, so the invariant lives only in api.rs. PrinterSettings::validate calls host_port() to check the address, and printer.rs/printing.rs parse it again at print time. Git history (6cbde97, 9ebdfbf) shows the pair was copied per type as each setting was added, not a design choice.",
+  "proposal": "Introduce one entry point per type in bode-core, e.g. `DomjudgeConnection::parse(self) -> Result<Self, String>`, `PrinterSettings::parse`, `MapUrl::parse` (normalize then validate, same messages) and make `normalized`/`validate` private. UI and server fn each make one call (UI keeps instant feedback, wasm shares core); Config::from_settings calls DomjudgeConnection::parse. Tests in core/tests/settings.rs and map.rs switch to parse; keep every message string unchanged. Optional follow-up: GroupFilters::normalized is only applied server-side while GroupPicker::add re-implements trim/skip-empty (group_picker.rs:34), the same rule.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/core/tests/settings.rs",
+   "crates/core/tests/map.rs",
+   "crates/backend/tests/domjudge_config.rs"
+  ],
+  "severity": "P2",
+  "confidence": 0.8,
+  "src": "DupApp.0"
+ },
+ {
+  "title": "[H7 confirmed, refined] api.rs server functions hold backend rules that no test can reach",
+  "files": [
+   "crates/app/src/api.rs:69-92",
+   "crates/app/src/api.rs:94-103",
+   "crates/app/src/api.rs:117-136",
+   "crates/app/src/api.rs:149-195"
+  ],
+  "lens": "duplication",
+  "principle": "consistent layering, deep modules",
+  "smell": "Feature envy / inconsistent abstraction level",
+  "evidence": "// delegates in one call:\nbode_backend::print_jobs::set_enabled(&store, &tracker, enabled).await.map_err(server_error)\n// holds rules inline:\nlet ids: Vec<u32> = tracker.snapshot().balloons.iter().map(|b| b.id).collect();\nstore.set_printer_settings(&settings, &ids)\n...\nif template.trim().is_empty() { return Err(ServerFnError::new(\"The template is empty. ...\")); }\nprinting.check_template(template.clone()).await.map_err(server_error)?;\nstore.set_ticket_template((template != DEFAULT_TEMPLATE).then_some(template.as_str()))\n...\nstore.set_domjudge_config(&config)...; tracker.trigger_refresh();  // same pair again in set_group_filters",
+  "cost": "Of ~20 server functions, 8 are one-line delegations (print_jobs::set_delivered/set_enabled, tracker.*) and 6 contain domain rules: 'built-in template is stored as NULL', 'empty template refused', 'printer settings validated then stored together with the shown balloon ids', 'store config then trigger_refresh' (twice), base64 data URL. The app crate has no tests and backend tests only drive Store directly, so these rules are unexercised (backend/tests/store.rs only checks set_ticket_template(Some(\"x\"))). Error mapping is also inconsistent: validate() errors use ServerFnError::new, everything else server_error. The only thing that stops invalid PrinterSettings reaching the DB is api.rs, a layer above the store.",
+  "proposal": "Extract Function into `bode_backend::settings` (mirroring print_jobs.rs): `save_printer(&Store,&Tracker,PrinterSettings)`, `save_map(&Store,MapUrl,enabled)`, `save_group_filters(&Store,&Tracker,..)`, `save_domjudge(&Store,&Tracker,conn,password)`, `save_ticket_template(&Store,&Printing,String)`, `ticket_template(&Store) -> (String,String)`; each returns anyhow::Result and calls the core parse step from the H4 finding. Server fns become extract, one call, `.map_err(server_error)`. Keeps messages identical; backend tests can then pin the NULL-when-default and empty-template rules. Do after the H4 parse step.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/backend/tests/print_jobs.rs",
+   "crates/backend/tests/store.rs",
+   "crates/backend/tests/domjudge_config.rs"
+  ],
+  "severity": "P2",
+  "confidence": 0.7,
+  "src": "DupApp.1"
+ },
+ {
+  "title": "[H5 confirmed] Settings forms repeat one save flow (saving flag, call, toast) in six places, and the error-to-toast rule in twelve",
+  "files": [
+   "crates/app/src/views/settings.rs:107-139",
+   "crates/app/src/views/settings.rs:208-224",
+   "crates/app/src/views/settings.rs:272-283",
+   "crates/app/src/views/settings.rs:310-325",
+   "crates/app/src/views/settings.rs:366-381",
+   "crates/app/src/views/settings.rs:450-462",
+   "crates/app/src/views/balloons.rs:27-50",
+   "crates/app/src/views/balloons.rs:78-86"
+  ],
+  "lens": "duplication",
+  "principle": "DRY-rule-of-three",
+  "smell": "Duplicated code (same rule: 'a server call's result becomes an info or error toast')",
+  "evidence": "saving.set(true);\nmatch api::set_printer_settings(settings).await {\n    Ok(()) => toasts.info(\"Printer settings saved.\"),\n    Err(e) => toasts.error(api::error_message(&e)),\n};\nsaving.set(false);\n// identical shape in PrintJobsForm, GroupFiltersForm, MapForm, NewContest (working flag); DomjudgeForm adds success side effects; balloons.rs has `if let Err(e) = ... { toasts.error(api::error_message(&e)); }` x3",
+  "cost": "`toasts.error(api::error_message(&e))` appears 9 times in views/settings.rs and balloons.rs, plus 3 more as `api::error_message(&e)` elsewhere; a change such as logging errors, or adding the missing 'saving' guard to a form, means editing every form. Wording of the Ok message is the only varying part. A flag-free helper exists: forms differ only in the future they await and the success text.",
+  "proposal": "Extract Function: `Toasts::report(self, result: Result<(), ServerFnError>, done: &str) -> bool` in components/toast.rs (info on Ok, error on Err, returns success; use it in balloons.rs too), and a small `async fn saving(mut flag: Signal<bool>, fut: impl Future<Output = T>) -> T` that sets the flag around the call (Signal is Copy, no guard held across await so clippy.toml stays happy). DomjudgeForm uses the returned bool for its extra success steps. TicketTemplateForm keeps its own inline-problem flow (different rule, do not force it into the helper).",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "none (crates/app has no tests; verify in browser via dx serve)"
+  ],
+  "severity": "P3",
+  "confidence": 0.7,
+  "src": "DupApp.2"
+ },
+ {
+  "title": "[H5, scaffolding] Settings panels repeat the same markup: panel+h2 header x7, checkbox row x3, load-match block x6",
+  "files": [
+   "crates/app/src/views/settings.rs:13-72",
+   "crates/app/src/views/settings.rs:141-300",
+   "crates/app/src/views/settings.rs:339-402",
+   "crates/app/src/views/settings.rs:420-480"
+  ],
+  "lens": "duplication",
+  "principle": "DRY-rule-of-three",
+  "smell": "Duplicated code",
+  "evidence": "form { class: \"flex flex-col gap-3 p-4 {ui::PANEL}\", onsubmit: save, h2 { class: \"text-lg font-semibold\", \"Printer\" } ...  // x6 forms; NewContest uses div with the same class\nlabel { class: \"flex items-center gap-2\", input { r#type: \"checkbox\", checked: enabled(), onchange: move |e| enabled.set(e.checked()) } span { class: \"font-medium\", \"...\" } }  // Printer, PrintJobs, Map\nmatch map() { Some(Ok((enabled, url))) => rsx!{ MapForm {..} }, Some(Err(e)) => load_error(\"map setting\", &e), None => rsx!{} }  // x6 in Settings",
+  "cost": "Seven copies of the panel class pair and three of the checkbox row mean a visual change (spacing, heading size, dark-mode tweak) touches each one; the six load blocks are 4 lines each of pure ceremony that hides which forms exist. Field/PickerField already show the house pattern for such components.",
+  "proposal": "Extract Component `Section { title, onsubmit: Option<..>, children }` (or `ui::SECTION`/`ui::H2` consts if a component is too heavy for NewContest), `CheckboxField { label, checked: Signal<bool> }`, and `fn loaded<T>(res: Option<Result<T,ServerFnError>>, what: &str, render: impl FnOnce(T) -> Element) -> Element` next to load_error. No flags needed, no behaviour or class-string change. Optionally split the 600-line file by form afterwards.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "none (verify in browser, both themes)"
+  ],
+  "severity": "P3",
+  "confidence": 0.6,
+  "src": "DupApp.3"
+ },
+ {
+  "title": "The scan-code syntax (B<id> / P<id>) is defined in four places",
+  "files": [
+   "crates/core/src/scan.rs:12-30",
+   "crates/core/src/print_job.rs:18-26",
+   "crates/app/src/components/scan_box.rs:268-298",
+   "crates/backend/src/print_jobs.rs:115-119",
+   "templates/balloon.typ:153"
+  ],
+  "lens": "duplication",
+  "principle": "single source of truth for a protocol",
+  "smell": "Shotgun surgery / primitive obsession",
+  "evidence": "// core/scan.rs: parse() accepts 'B'|'P' + digits\n// core/print_job.rs\npub fn code(id: u32) -> String { format!(\"P{id}\") }\n// scan_box.rs (literals, not code(id)):\n\"There's no balloon B{id}. ...\"  \"P{id} is a print job, ...\"  \"There's no print job P{id}. ...\"\n// backend/print_jobs.rs:\nformat!(\"updating print job P{id}\")  anyhow::ensure!(found, \"there is no print job P{id}\")\n// balloon.typ: code128(\"B\" + ticket-id)",
+  "cost": "Parsing lives in core::scan, formatting of P in core::print_job, formatting of B only in the Typst template, and error messages re-spell both prefixes by hand (3 literal 'P{id}' next to an existing `code(id)` helper). Changing a prefix or id format, which is a contract with printed cover sheets, needs edits in all of them and nothing ties parse to format (no round-trip test).",
+  "proposal": "Make `scan::Code` the one owner: `impl Display for Code` (B<id>/P<id>), keep `parse` as its inverse, define `print_job::code(id)` as `Code::PrintJob(id).to_string()` (or drop it) and use `Code` formatting in scan_box and print_jobs.rs messages. Add a parse(display(code)) round-trip test in core/tests/scan.rs. The Typst 'B' prefix cannot be shared; add a comment pointing at Code. Output strings stay byte-identical.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none (the cuproxy contract P<id> is unchanged)",
+  "tests_covering": [
+   "crates/core/tests/scan.rs",
+   "crates/core/tests/print_job.rs",
+   "crates/backend/tests/print_jobs.rs"
+  ],
+  "severity": "P3",
+  "confidence": 0.6,
+  "src": "DupApp.4"
+ },
+ {
+  "title": "Delivery of a balloon vs print job is dispatched in three places with a duplicated 'deliver now, undo after a cancelable toast' rule",
+  "files": [
+   "crates/app/src/views/balloons.rs:24-50",
+   "crates/app/src/views/balloons.rs:78-92",
+   "crates/app/src/components/scan_box.rs:244-249"
+  ],
+  "lens": "duplication",
+  "principle": "DRY of a rule, avoid parallel hierarchies",
+  "smell": "Parallel inheritance / duplicated code",
+  "evidence": "// balloons.rs: set_delivered and set_print_job_delivered closures are the same 14 lines\nlet request = async move { if let Err(e) = api::set_delivered(balloon.id, delivered).await { toasts.error(api::error_message(&e)); } };\nif delivered { spawn(request); } else { toasts.cancelable(format!(\"Undoing balloon {} for {}.\", ..), request); }\n// ... same with api::set_print_job_delivered / \"Undoing print job {} for {}.\"\n// scan_box.rs\nasync fn send(code: Code) -> Result<(), ServerFnError> { match code { Code::Balloon(id) => api::set_delivered(id, true).await, Code::PrintJob(id) => api::set_print_job_delivered(id, true).await } }",
+  "cost": "Two closures encode one rule (a delivery is immediate, an undo waits for the cancel window and reports failures as a toast); changing the undo window or error handling means editing both, and a third kind of item would add a third copy. The Code -> server function mapping exists separately in scan_box.rs. Only two copies of the closures, so this is a small, not urgent, cost.",
+  "proposal": "Extract Function `async fn set_delivered(code: Code, delivered: bool) -> Result<(), ServerFnError>` (client-side helper in api.rs next to the server functions, used by scan_box::send too) and one closure in balloons.rs `set_item_delivered(code, undo_label: String, delivered)`; the two callers pass the Code and the label. Do not merge the server functions themselves (routes must stay).",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "none (verify in browser)"
+  ],
+  "severity": "P3",
+  "confidence": 0.5,
+  "src": "DupApp.5"
+ },
+ {
+  "title": "[H4] normalized()+validate() pair is order-dependent and repeated at six call sites; validation is not tied to the value",
+  "files": [
+   "crates/core/src/settings.rs:16-41",
+   "crates/core/src/settings.rs:85-124",
+   "crates/core/src/map.rs:15-45",
+   "crates/app/src/api.rs:121-146",
+   "crates/app/src/views/settings.rs:114-121",
+   "crates/app/src/views/settings.rs:210-217",
+   "crates/app/src/views/settings.rs:450-456",
+   "crates/backend/src/domjudge.rs:33-36"
+  ],
+  "lens": "types",
+  "principle": "parse-dont-validate (illegal states representable; protocol every caller must remember)",
+  "smell": "Temporal coupling / primitive obsession",
+  "evidence": "api.rs: `let settings = settings.normalized(); settings.validate().map_err(ServerFnError::new)?;` (same two lines for MapUrl at :140-141, in Config::from_settings at domjudge.rs:34-35, and in the three forms in views/settings.rs).\nsettings.rs DomjudgeConnection::validate: emptiness is checked on `value.trim()` but the scheme on the raw `self.base_url.starts_with(\"http://\")`, so an un-normalized \" https://x\" is rejected while its normalized form passes. PrinterSettings::validate checks `self.address.is_empty()` on the raw string.\nStore::set_printer_settings(&PrinterSettings, ..) accepts auto_print=true with an empty address: the rule lives only in api.rs.\nBaseline mutant survivor: `MapUrl::normalized -> Self with Default::default()` (tests/map.rs only normalizes \"  \").",
+  "cost": "Every new entry point (server fn, UI form, backend helper) must remember to call normalized() before validate(); validate() is only correct on normalized input but takes any value and half-trims. The six sites are the same rule, and normalized() is so loosely coupled that a mutant replacing it with Default survives. The server functions repeat what Config::from_settings already does inside the backend (H7 layering) so settings are handled three different ways (inline in api.rs, inside backend Config, normalize-only for GroupFilters).",
+  "proposal": "Replace the public pair by one consuming step per type: `fn into_valid(self) -> Result<Self, String>` (or TryFrom<Raw>) on DomjudgeConnection, PrinterSettings and MapUrl that trims, then validates the trimmed value, returning the normalized value or the identical user-facing message. UI forms call it for instant feedback, api.rs/Config::from_settings call it as the server-side check; make `normalized` private. Tests in core/tests/settings.rs and map.rs change from `.validate()` on raw values to `.into_valid()`; add one case with surrounding whitespace to kill the surviving mutant. Do not add a validated-wrapper type for the store (not needed).",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/core/tests/settings.rs",
+   "crates/core/tests/map.rs",
+   "crates/backend/tests/domjudge_config.rs"
+  ],
+  "severity": "P2",
+  "confidence": 0.8,
+  "src": "Types.0"
+ },
+ {
+  "title": "[H3] The stored timestamp text format is owned by three places and read back by byte offset",
+  "files": [
+   "crates/backend/src/clock.rs:1-6",
+   "crates/backend/src/printing.rs:63-78",
+   "crates/backend/src/printing.rs:112-114",
+   "crates/backend/src/print_jobs.rs:84-92",
+   "crates/backend/src/store.rs:148-152",
+   "crates/backend/src/store.rs:325-331",
+   "crates/backend/src/store.rs:405-411",
+   "crates/core/src/print_job.rs:11-12",
+   "crates/core/src/balloon.rs:38-44"
+  ],
+  "lens": "types",
+  "principle": "primitive obsession / single source of truth for a format",
+  "smell": "Primitive obsession (stringly-typed time), shotgun surgery",
+  "evidence": "printing.rs:76 `.record_printed(balloon_id, &now(\"%Y-%m-%d %H:%M:%S\"))`; print_jobs.rs:89 `&now(\"%Y-%m-%d %H:%M:%S\")`; printing.rs ticket: `now(\"%d-%m-%Y %H:%M\")`; store.rs:\n`/// \"YYYY-MM-DD HH:MM:SS\" as \"HH:MM\".\nfn hours_minutes(at: &str) -> String { at.get(11..16).unwrap_or(at).to_string() }`\nclock.rs: `pub fn now(format: &str) -> String { jiff::ZonedDateTime::now().strftime(format).to_string() }`\nStore::record_printed(&self, id, printed_at: &str); add_print_job(.., received_at: &str).",
+  "cost": "The writer format (two string literals in two modules) and the reader (byte slice 11..16 in store.rs) must agree by convention: change one literal and `Ticket::Printed`/`received_at` silently show the whole string or wrong chars, because `unwrap_or(at)` hides a malformed value. Any `&str` is accepted by record_printed/add_print_job (tests pass literals; nothing is parsed). `Ticket::Printed(String)` and `PrintJob.received_at: String` in bode-core are pre-formatted display text, so the store (data layer) also decides the presentation. Baseline survivors: `clock::now` -> String::new()/\"xyzzy\" (the format is never asserted anywhere).",
+  "proposal": "Introduce the format once, in the store: `record_printed(id, at: jiff::civil::DateTime)` and `add_print_job(.., at: jiff::civil::DateTime)` format with a private `STORED = \"%Y-%m-%d %H:%M:%S\"` constant, and the read side parses with `civil::DateTime::strptime(STORED, s)` and formats `%H:%M` (falling back to the raw text exactly as today). clock.rs gets `local_now() -> civil::DateTime` (jiff is already a backend dependency, no core change; core keeps its String display fields). Callers in printing.rs/print_jobs.rs stop knowing the format; the ticket's own `%d-%m-%Y %H:%M` is formatted from the same value. Stored text identical, no migration. tests/store.rs literals (`\"2026-12-01 14:02:33\"`) become `.parse::<civil::DateTime>()` (jiff accepts the space separator) or the store tests use a fixed `DateTime` and also assert the raw column text.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/backend/tests/store.rs (record_printed, add_print_job, print_jobs)",
+   "crates/backend/tests/auto_print.rs"
+  ],
+  "severity": "P2",
+  "confidence": 0.7,
+  "src": "Types.1"
+ },
+ {
+  "title": "[H3] Unix-seconds as bare f64: unix_now fails open and (now, window) are interchangeable floats",
+  "files": [
+   "crates/backend/src/printing.rs:26-35",
+   "crates/backend/src/printing.rs:222-243",
+   "crates/core/src/balloon.rs:23-36",
+   "crates/core/src/balloon.rs:97",
+   "crates/core/src/domjudge.rs:11-12"
+  ],
+  "lens": "types",
+  "principle": "primitive obsession (units in the type)",
+  "smell": "Primitive obsession",
+  "evidence": "printing.rs: `const AUTO_PRINT_WINDOW: f64 = 5.0 * 60.0; fn unix_now() -> f64 { ...duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64()) }`\nballoon.rs: `pub fn submitted_within(&self, now: f64, window: f64) -> bool { self.submitted_at.is_none_or(|at| now - at <= window) }`; `submitted_at: balloon.time.parse().ok()` (domjudge time is text `\"1731500107.5\"`).\nBaseline survivors: `unix_now -> f64 with 0.0 / 1.0 / -1.0`.",
+  "cost": "Seconds, window and timestamp are all `f64`, so swapped arguments compile (`submitted_within(window, now)`), and `f64::MAX`/NaN are valid inputs. An unreadable clock turns into 0.0, which makes every balloon count as recent, so every new balloon prints regardless of age (fails open); the mutants show no test pins unix_now to the real clock. A parse failure of DOMjudge's text time also silently becomes `None` = recent, deliberately but only documented in one doc comment.",
+  "proposal": "Change `Balloon.submitted_at` to `Option<Duration>` (since epoch; serde supports it, wasm builds) and `submitted_within(now: Duration, window: Duration)`; `AUTO_PRINT_WINDOW: Duration`; `unix_now() -> Duration` using `unwrap_or_default()` (same fail-open, now explicit). Parse domjudge's decimal text with `Duration::try_from_secs_f64`. Test in core/tests/balloon.rs keeps the same boundaries (300 s inclusive); add one test that to_print uses the real clock (a balloon submitted 10 minutes ago is not auto-printed) to kill the unix_now mutants. Fixing the clock failure itself (fail closed) would be a behaviour change and is out of scope.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/core/tests/balloon.rs (submitted_within_the_window)",
+   "crates/backend/tests/printing.rs (to_print)",
+   "crates/backend/tests/auto_print.rs"
+  ],
+  "severity": "P3",
+  "confidence": 0.55,
+  "src": "Types.2"
+ },
+ {
+  "title": "[H8] Anonymous tuples cross module and API boundaries: (bool, MapUrl), (String, u16), (String, String), (u32, String)",
+  "files": [
+   "crates/backend/src/store.rs:73-87",
+   "crates/backend/src/store.rs:176-184",
+   "crates/backend/src/store.rs:190-217",
+   "crates/app/src/api.rs:131-146",
+   "crates/app/src/api.rs:149-157",
+   "crates/app/src/views/settings.rs:55-60",
+   "crates/backend/src/printing.rs:133-147",
+   "crates/core/src/settings.rs:114-128",
+   "crates/backend/src/tracker.rs:254-262",
+   "crates/backend/src/tracker.rs:292-298"
+  ],
+  "lens": "types",
+  "principle": "data clump / name the concept; make positional ambiguity impossible",
+  "smell": "Data clump, primitive obsession",
+  "evidence": "store.rs: `pub async fn map_settings(&self) -> Result<(bool, MapUrl), sqlx::Error>` and `set_map_settings(&self, enabled: bool, url: &MapUrl)`; api.rs `map_settings() -> Result<(bool, MapUrl), ServerFnError>` and `set_map_settings(enabled: bool, url: MapUrl)`; printing.rs `match self.store.map_settings().await { Ok((true, template)) => template, Ok((false, _)) => return None, ..}` then `template.for_team(..)?`.\napi.rs `ticket_template() -> Result<(String, String), ServerFnError>` (current, default); store.rs `record_first_solves(&self, solves: &[(String, String)], ..)` doc: `(problem id, team id)`; core `host_port(&self) -> Result<(String, u16), String>` (re-parsed in validate, printing.rs:105 and printer.rs:17).",
+  "cost": "Two `String`s in a tuple (template current/default; problem id/team id) can be swapped without a compile error, and both ends of each boundary have to know the order from a doc comment. The map `enabled && !url.is_empty()` rule is split: `enabled` is checked in printing.rs via a tuple pattern, emptiness inside MapUrl::for_team; a third state (enabled with empty URL) is only meaningful because of that split. printing.rs:`map` also has surviving mutants (`Printing::map -> None/Some(vec![])`).",
+  "proposal": "Introduce `bode_core::map::MapSettings { enabled: bool, url: MapUrl }` with `fn url_for_team(&self, team_id, location) -> Option<String>` returning None when disabled or empty; use it in Store::{map_settings,set_map_settings(&MapSettings)}, the server fns, MapForm (props are already `enabled`, `url`) and printing.rs, deleting the tuple match. Likewise `struct TicketTemplate { current, default }` for the server fn result (core, wasm-safe), `struct PrinterAddress { host, port }` from `host_port()` (the stored `address` text stays as typed, only the parse result gets a type), and pass `record_first_solves` a `HashMap<String,String>` (same type `first_solves()` returns) instead of a slice of pairs. Do the MapSettings part first; the others are optional.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/backend/tests/store.rs (maps_start_on_without_a_url_and_round_trip)",
+   "crates/core/tests/map.rs",
+   "crates/core/tests/settings.rs (printer_address_gets_the_default_port)",
+   "crates/backend/tests/tracker.rs",
+   "crates/backend/tests/maps.rs"
+  ],
+  "severity": "P3",
+  "confidence": 0.7,
+  "src": "Types.3"
+ },
+ {
+  "title": "H11: refresh overwrites tickets and print jobs with values read before concurrent publishers; the two 'keep previous on error' rules differ",
+  "files": [
+   "crates/backend/src/tracker.rs:78-100",
+   "crates/backend/src/tracker.rs:154-195",
+   "crates/backend/src/print_jobs.rs:68-120"
+  ],
+  "lens": "concurrency",
+  "principle": "single writer / atomic read-modify-publish; DRY of one rule (store state overlaid on the snapshot, previous value kept on error)",
+  "smell": "Duplicated code + lost update",
+  "evidence": "run():\n  let (mut new, held) = refresh(&self.store).await;\n  apply_tickets(&mut new.balloons, &self.tickets().await);\n  new.print_jobs = match self.print_jobs().await {\n      Ok(jobs) => jobs,\n      Err(e) => { eprintln!(..); self.sender.borrow().print_jobs.clone() } };\n  self.sender.send_if_modified(|current| current.merge(new));\npublish_print_jobs():\n  match self.print_jobs().await { Ok(jobs) => send_if_modified(.. current.print_jobs = jobs ..), Err(e) => eprintln!(..) }\ntickets(): store.tickets().await.unwrap_or_else(|e| { eprintln!(..); HashMap::new() })",
+  "cost": "Three publishers (run, publish_print_jobs from the webhook/toggle/deliver, finish_printing/start_printing) each do 'async read from SQLite, then publish', with no ordering between them; the refresh holds `refreshing`, the others don't. Interleaving 1: run reads print_jobs (no job J) -> webhook add_print_job(J) + publish_print_jobs sends [J] -> run's merge sets print_jobs back to the list without J; J is invisible until the next tick (publish does not trigger a refresh), so a runner can't scan a cover sheet for ~5 s. Same with set_enabled(false) followed by a stale Some(jobs). Interleaving 2 (tickets): run's store.tickets() read happens before record_printed, then finish_printing removes the id from `printing` and publishes Printed, then run reads the `printing` set (id gone) and merges the stale NotPrinted over it; or start_printing publishes Printing after run's read and the merge erases it. Error paths also disagree: print_jobs keeps the previous value, but a tickets() error substitutes an empty map, and because new.balloons are fresh that flips every printed ticket to NotPrinted in the UI (Print buttons reappear). The tickets and print_jobs mutants (tracker.rs:155,186,166) all survive, so none of this is pinned.",
+  "proposal": "Extract one `Tracker::overlay_store_state(&self)` used by run, finish_printing and publish_print_jobs: under a new short `publish: tokio::sync::Mutex<()>` (not `refreshing`, which is held across network calls) read tickets and print jobs, keep the previous value of each on error, and overlay the in-memory `printing` set inside the send_if_modified closure (sync std lock, taken after the watch lock, never held while sending). run then only builds the DOMjudge part of the snapshot. Pure interface change: methods keep their signatures.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/backend/tests/tracker.rs",
+   "crates/backend/tests/print_jobs.rs",
+   "crates/backend/tests/printing.rs"
+  ],
+  "severity": "P2",
+  "confidence": 0.75,
+  "src": "Concurrency.0"
+ },
+ {
+  "title": "H1: record_first_solves repairs a stale write after committing it; a failed repair leaves wrong first solves",
+  "files": [
+   "crates/backend/src/store.rs:175-203",
+   "crates/backend/src/store.rs:44-72",
+   "crates/backend/src/store.rs:374-405"
+  ],
+  "lens": "concurrency",
+  "principle": "make the check and the write atomic; one source of truth for the invalidation rule",
+  "smell": "Shotgun surgery / non-atomic compensation",
+  "evidence": "record_first_solves:\n  let mut tx = self.pool.begin().await?;\n  for .. { INSERT INTO first_solves .. ON CONFLICT DO NOTHING }\n  tx.commit().await?;\n  let same_contest = self.domjudge_config().await?.is_some_and(|now| now.same_contest(config));\n  if !same_contest || self.group_filters().await? != *filters {\n      sqlx::query!(\"DELETE FROM first_solves\").execute(&self.pool).await?;\n  }\nset_group_filters: let changed = self.group_filters().await? != *new_filters;  // read before begin()\nset_domjudge_config: let same_contest = self.domjudge_config().await?...      // read before begin()",
+  "cost": "I traced the interleavings and the current logic is correct against saves, because refreshes are serialized and a save either lands before the check (then it deletes) or after (its own tx deletes). So H1 holds only partly: the race handling is sound, but it is a commit-then-verify-then-compensate dance: for the window between commit and DELETE the wrong-contest/old-filter solves are durable, and if the DELETE (or either re-read) fails, record_first_solves returns Err with the stale rows committed. The next refresh reads them as `settled`, and 'a settled first solve never moves' (settle_first_solves) makes them permanent: wrong first_solve flags/hold decisions for the new contest until the operator clears. The same 'read old state outside the tx, decide, then write' appears in set_domjudge_config and set_group_filters, so the invalidation rule lives in four places with three different shapes and the invariant is only in a doc comment. No test covers the compensation path (store.rs/tracker.rs tests save then refresh sequentially).",
+  "proposal": "Do the check inside the insert transaction: the first statement (INSERT) takes SQLite's write lock, so config and filters read afterwards in the same tx are stable; on mismatch `DELETE FROM first_solves` in that tx (or skip the inserts) and commit once. Add a private `forget_first_solves(&mut tx)` used by the four sites (the H1 refactor) and move the `changed`/`same_contest` reads of the two save methods after their first write or use `begin_with(\"BEGIN IMMEDIATE\")` if sqlx's version supports it (verify before relying on it). No schema or dependency change.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/backend/tests/store.rs",
+   "crates/backend/tests/tracker.rs"
+  ],
+  "severity": "P3",
+  "confidence": 0.6,
+  "src": "Concurrency.1"
+ },
+ {
+  "title": "H6: test_print opens a second printer connection while the queue may be printing; serialise with a send lock instead of a queue change",
+  "files": [
+   "crates/backend/src/printing.rs:168-190",
+   "crates/backend/src/printing.rs:92-130"
+  ],
+  "lens": "concurrency",
+  "principle": "serialise access to a single-connection resource; deep module owning the printer",
+  "smell": "Known shortcut / bypassed queue",
+  "evidence": "// shortcut: bypasses the queue, so it can race a ticket being printed; route it through the queue if printers garble concurrent jobs.\npub async fn test_print(&self, template: String) -> anyhow::Result<()> {\n    let png = self.check_template(template).await?;\n    let settings = self.store.printer_settings().await...;\n    self.send(&settings, &Arc::new(png)).await\n}\nasync fn send(&self, settings, png) { spawn_blocking(move || print_png(&settings, &png)).await? }",
+  "cost": "Interleaving: the worker is in `send` for a balloon ticket (a TCP connection to the ESC/POS printer, which usually accepts one client) while the operator presses Test print in settings: the second connect blocks or fails within the 5 s TIMEOUT (test shows an error, or the ticket's attempt fails and burns one of its 3 retries), or both byte streams reach the printer and garble. The `send` call site is also the only place that touches the printer, so the invariant 'one connection at a time' is not stated anywhere.",
+  "proposal": "Add a `printer: tokio::sync::Mutex<()>` field to Printing and hold it inside `send` (around the spawn_blocking). Both the queue worker and test_print then take turns without moving test prints through the queue, so no operator-visible queue behaviour changes (a test print may wait for the ticket in flight). This avoids the H6 behaviour change that needs approval; the retry sleeps stay outside the lock. Update the shortcut comment.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/backend/tests/printing.rs",
+   "crates/backend/tests/printer.rs"
+  ],
+  "severity": "P2",
+  "confidence": 0.65,
+  "src": "Concurrency.2"
+ },
+ {
+  "title": "start_new_contest does not drain the print queue: a ticket in flight or queued is recorded or printed against the new contest",
+  "files": [
+   "crates/backend/src/tracker.rs:104-111",
+   "crates/backend/src/printing.rs:68-90",
+   "crates/backend/src/printing.rs:92-100"
+  ],
+  "lens": "concurrency",
+  "principle": "lifecycle ordering; a reset must cover every piece of state it resets",
+  "smell": "Temporal coupling",
+  "evidence": "start_new_contest:\n  let _refreshing = self.refreshing.lock().await;\n  self.store.clear_contest().await?;   // tickets, print_jobs, first_solves\n  self.held.lock().unwrap().clear();\nPrinting::run: after print_with_retries -> store.record_printed(balloon_id, ..) / record_failed(..)\nprint_with_retries: let snapshot = self.tracker.snapshot(); snapshot.balloons.iter().find(|b| b.id == balloon_id)",
+  "cost": "The doc says DOMjudge may reuse balloon ids. Interleaving: balloon 7 is mid-print (retries can last 7 s) -> operator starts a new contest -> clear_contest deletes tickets -> the worker finishes and runs record_printed(7), recreating a tickets row. In the new contest balloon 7 is then already 'seen' (mark_seen skips it, so it never auto-prints) and shows Printed with the old time. A ticket still queued (not yet started) for old id N is rendered from whatever balloon N the new snapshot holds: a ticket nobody asked for. `refreshing` only protects against refreshes, and `printing` is neither cleared nor consulted. Rare in practice (reset happens between contests), so low severity.",
+  "proposal": "Make the reset a joint Tracker/Printing operation: hold a printing-side lock (or generation counter incremented by start_new_contest and captured by `print`) so the worker drops results and queued ids from an older generation. Keep it inside backend; no API change beyond what the app calls today.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/backend/tests/tracker.rs",
+   "crates/backend/tests/printing.rs"
+  ],
+  "severity": "P3",
+  "confidence": 0.5,
+  "src": "Concurrency.3"
+ },
+ {
+  "title": "H2: settle_first_solves decides holds with a side-effecting retain after store writes; the decision can't be tested without HTTP",
+  "files": [
+   "crates/backend/src/tracker.rs:254-318",
+   "crates/backend/src/first_solve.rs:43-74"
+  ],
+  "lens": "concurrency",
+  "principle": "functional core, imperative shell; SRP",
+  "smell": "Long function / side effects in a predicate",
+  "evidence": "let standings = first_solves(&submissions, &judgements, &excluded)?;\nlet mut waiting = HashSet::new(); let mut found = Vec::new();\nfor (problem, standing) in standings { if settled.contains_key(&problem) { continue; } match standing { Team(team) => { found.push(..); settled.insert(problem, team); } Waiting => { waiting.insert(problem); } } }\nif !found.is_empty() { store.record_first_solves(&found, filters, client.config()).await?; }\nballoons.retain(|b| { let hold = !b.done && waiting.contains(..) && !excluded.contains(..); if hold { held.push((b.id, b.problem_label.clone())); } !hold });\nfor b in balloons.iter_mut() { b.first_solve = settled.get(..) == Some(&b.team_id); }",
+  "cost": "One function does a store read, up to two HTTP fetches, the first-solve decision, a store write and the hold partition, whose `retain` closure mutates `held` as a side effect. Ordering matters (record before flag; settled is mutated locally and used after record_first_solves may have wiped the rows because of a concurrent save, so that one refresh publishes flags the store has already forgotten and print_new_balloons can print a balloon of a just-hidden group from the stale filters, until the next triggered refresh). The decision logic (settled never moves, delivered/excluded never held, flag only the first solving team) is only reachable through fake DOMjudge integration tests, which is why it is the most intricate untestable-in-isolation code on the refresh path.",
+  "proposal": "Extract Method into a pure `fn settle(balloons: Vec<Balloon>, settled: &mut HashMap<String,String>, standings: HashMap<String,FirstSolve>, excluded: &HashSet<&str>) -> Settled { shown, held: Vec<(u32,String)>, found: Vec<(String,String)> }` next to first_solve.rs (or in core) with direct unit-style integration tests; keep fetch and record_first_solves in the tracker shell. Partition with an explicit `partition`/loop instead of a mutating `retain`.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/backend/tests/tracker.rs",
+   "crates/backend/tests/first_solve.rs"
+  ],
+  "severity": "P2",
+  "confidence": 0.7,
+  "src": "Concurrency.4"
+ },
+ {
+  "title": "Refresh interval bursts after a slow refresh (default MissedTickBehavior::Burst)",
+  "files": [
+   "crates/backend/src/tracker.rs:78-97"
+  ],
+  "lens": "concurrency",
+  "principle": "timer semantics should match the documented intent ('a safety net', one refresh per pause)",
+  "smell": "none",
+  "evidence": "let mut interval = tokio::time::interval(REFRESH_INTERVAL);\nloop {\n    tokio::select! { _ = interval.tick() => {} _ = self.refresh_requested.notified() => {} };\n    let refreshing = self.refreshing.lock().await;\n    ... refresh ... drop(refreshing);\n    tokio::time::sleep(REFRESH_PAUSE).await;\n}",
+  "cost": "Tokio's default is Burst: if a refresh takes longer than 5 s (DOMjudge slow, submissions/judgements fetches have BULK_TIMEOUT), every missed tick is delivered immediately afterwards, so N missed ticks cause N back-to-back refreshes separated only by the 500 ms pause, each re-fetching balloons, teams, submissions and judgements from the server that was already struggling. This contradicts REFRESH_PAUSE's stated purpose and the 'safety net' doc; no test pins it.",
+  "proposal": "Call `interval.set_missed_tick_behavior(MissedTickBehavior::Delay)` after creating the interval; the steady-state 5 s cadence and trigger handling are unchanged.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/backend/tests/tracker.rs"
+  ],
+  "severity": "P3",
+  "confidence": 0.7,
+  "src": "Concurrency.5"
+ },
+ {
+  "title": "Settings page: one load-match-error block and one save flow, each copied six times",
+  "files": [
+   "crates/app/src/views/settings.rs:8-73",
+   "crates/app/src/views/settings.rs:111-137",
+   "crates/app/src/views/settings.rs:207-225",
+   "crates/app/src/views/settings.rs:276-284",
+   "crates/app/src/views/settings.rs:370-382",
+   "crates/app/src/views/settings.rs:450-463"
+  ],
+  "lens": "dioxus-frontend",
+  "principle": "DRY-rule-of-three (same rule: a settings form saves by prevent_default, optional client validation, busy flag, one server call, toast the result)",
+  "smell": "Duplicated Code / Long Module",
+  "evidence": "Some(Ok(current)) => rsx! { PrinterForm { current } },\nSome(Err(e)) => load_error(\"printer settings\", &e),\nNone => rsx! {},\n// x6 in Settings, and in every form:\nsaving.set(true);\nmatch api::set_printer_settings(settings).await {\n    Ok(()) => toasts.info(\"Printer settings saved.\"),\n    Err(e) => toasts.error(api::error_message(&e)),\n};\nsaving.set(false);\n// DomjudgeForm, PrintJobsForm, GroupFiltersForm, MapForm repeat it; NewContest and TicketTemplateForm::finish do a variant.",
+  "cost": "Changing how a save reports (e.g. keep the button disabled until the toast shows, or log failures) means editing six handlers. The `None => rsx!{}` arms are dead code: `use_server_future(..)?` suspends until each future resolves, so they only exist to satisfy the match. The 602-line file mixes the page, seven forms and two layout helpers.",
+  "proposal": "Extract Function, no flags: `async fn save(saving: Signal<bool>, toasts: Toasts, done: &str, call: impl Future<Output = Result<(), ServerFnError>>) -> bool` (sets saving, awaits, toasts info or error, clears saving, returns ok so DomjudgeForm can do its extra work). Add `fn loaded<T>(what: &str, r: Option<Result<T, ServerFnError>>, render: impl FnOnce(T) -> Element) -> Element` for the six page blocks. Client-side validation stays in the forms (it differs per form). Optionally move the forms to views/settings/*.rs once the helpers exist. TicketTemplateForm keeps its own inline-error flow: it is a different rule, so don't fold it in.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [],
+  "severity": "P2",
+  "confidence": 0.8,
+  "src": "Frontend.0"
+ },
+ {
+  "title": "Scan outcome rules live in a UI component, where nothing can test them",
+  "files": [
+   "crates/app/src/components/scan_box.rs:54-105",
+   "crates/app/src/components/scan_box.rs:136-200",
+   "crates/app/src/components/scan_box.rs:261-305",
+   "crates/core/src/scan.rs:1-26"
+  ],
+  "lens": "dioxus-frontend",
+  "principle": "functional-core-imperative-shell, SRP",
+  "smell": "Long Function / logic in view layer",
+  "evidence": "fn outcome(text: &str, balloons: &[Balloon], print_jobs: Option<&[PrintJob]>) -> Outcome {\n    let found = match scan::parse(text) {\n        None => return Outcome::Problem(format!(\"\\\"{text}\\\" is not a Bode code. Scan it again.\")),\n        Some(Code::Balloon(id)) => balloons.iter().find(|b| b.id == id)\n            .map(|b| (Item::Balloon(b.clone()), b.done)).ok_or(format!(\"There's no balloon B{id}...\")),\n        Some(Code::PrintJob(id)) => { let Some(print_jobs) = print_jobs else { return Outcome::Problem(...) }; ... }\n    };\n    ...\n}\nfn in_progress(scans: &[Scan], code: Code) -> bool { ... }",
+  "cost": "The `bode` crate is a binary with no tests, so these rules have no native test: which text is a code, balloon vs print job lookup, print jobs turned off, already delivered vs deliver, and the double-scan guard. Only core's `scan::parse` is tested. The `ScanBox` component is about 130 lines. Its `submit` closure mixes lookup, dedupe, list replacement and task spawning.",
+  "proposal": "Move Item (using core Balloon/PrintJob, with `code`, `name`, `detail`) and a pure `resolve(text, &[Balloon], Option<&[PrintJob]>) -> Resolution { Deliver(Item) | AlreadyDelivered(Item) | Problem(ScanProblem) }` into `bode_core::scan`. Keep the message strings identical, as `Display` on `ScanProblem`. Add tests in `crates/core/tests/scan.rs`. `Delivery`, countdown and panels stay in the component, which then maps Resolution to Outcome. `in_progress` could take an iterator of (Code, bool) so it also moves.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/core/tests/scan.rs (parse only)"
+  ],
+  "severity": "P2",
+  "confidence": 0.85,
+  "src": "Frontend.1"
+ },
+ {
+  "title": "The \"at least one list stays visible\" invariant is enforced in three places and View allows the illegal state",
+  "files": [
+   "crates/app/src/prefs.rs:5-23",
+   "crates/app/src/prefs.rs:44-62",
+   "crates/app/src/components/header.rs:52-90",
+   "crates/app/src/views/balloons.rs:101-111"
+  ],
+  "lens": "dioxus-frontend",
+  "principle": "make-illegal-states-unrepresentable, DRY of a rule",
+  "smell": "Shotgun Surgery / Primitive Obsession",
+  "evidence": "// prefs.rs load\nlet both = !prints && !balloons;  // Never come back to a blank page.\nView { prints: prints || both, balloons: balloons || both, prints_first }\n// header.rs\ndisabled: view.prints && !view.balloons,  // One list always stays.\ndisabled: view.balloons && !view.prints,\n// balloons.rs\nKind::Balloons => view.balloons || !prints_on,",
+  "cost": "Whoever changes the view model, for example by adding a third list, must update the toggle disabling, the stored-value repair and the render filter in step. `View` is a plain struct of bools, so `View { prints: false, balloons: false, .. }` compiles and is only prevented by convention.",
+  "proposal": "Encapsulate in `impl View`: `fn normalized(self) -> Self` (the repair, also applied in `set_view`), `fn can_hide_prints(self)` and `fn can_hide_balloons(self)` for the toggles, and `fn shows(self, kind, prints_on)` (or equivalent) for the Balloons page. This is Extract Method onto the type. Header and Balloons then call methods instead of repeating the boolean logic.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [],
+  "severity": "P3",
+  "confidence": 0.6,
+  "src": "Frontend.2"
+ },
+ {
+  "title": "prefs.rs hand-rolls a JS/Rust wire format: positional tuple of bools, format!-built JSON, key names repeated in four strings",
+  "files": [
+   "crates/app/src/prefs.rs:33-88"
+  ],
+  "lens": "dioxus-frontend",
+  "principle": "parse-dont-validate, single source of truth",
+  "smell": "Primitive Obsession / Stringly typed",
+  "evidence": "return [view.prints !== false, view.balloons !== false, view.printsFirst !== false, light];\n...\nlet loaded: Result<(bool, bool, bool, bool), _> = document::eval(LOAD).join().await;\nif let Ok((prints, balloons, prints_first, is_light)) = loaded { ... }\n...\nr#\"try {{ localStorage.setItem(\"view\", JSON.stringify({{prints: {}, balloons: {}, printsFirst: {}}})); }} ...\"#",
+  "cost": "Adding a preference means editing LOAD, the tuple type, the destructuring, `set_view`'s format string and possibly THEME_SCRIPT, all in agreement. The compiler cannot catch a swapped bool order. The localStorage keys \"theme\" and \"view\" and the camelCase field names are duplicated strings.",
+  "proposal": "Derive `Serialize`/`Deserialize` on `View` with `#[serde(default, rename_all = \"camelCase\")]`. `set_view` evals `localStorage.setItem(\"view\", JSON.stringify(<json>))`. LOAD returns the raw stored JSON and Rust deserializes it into `View` (missing field means true, as today). Serde is already available transitively via dioxus; if it is not a direct dep of `bode` that is a Cargo.toml change, so treat it as crosses_boundary (adding a dependency). Without serde, at least return a JS object and name the keys once.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "dependency: serde as a direct dependency of crates/app (ask first)",
+  "tests_covering": [],
+  "severity": "P3",
+  "confidence": 0.5,
+  "src": "Frontend.3"
+ },
+ {
+  "title": "Toasts::push reads next_id with a subscribing read, so an effect that raises a toast subscribes to every toast",
+  "files": [
+   "crates/app/src/components/toast.rs:85-92",
+   "crates/app/src/views/balloons.rs:53-77"
+  ],
+  "lens": "dioxus-frontend",
+  "principle": "signals: peek vs read in non-rendering code",
+  "smell": "Hidden coupling",
+  "evidence": "fn push(self, kind: Kind, message: String) -> u64 {\n    let (mut list, mut next_id) = (self.list, self.next_id);\n    let id = next_id();   // subscribing read\n    next_id += 1;\n    ...\n// balloons.rs: use_effect(move || { ... toasts.error(format!(\"Ticket ... not printed\")) ...; failed.set(Some(now)); })",
+  "cost": "[INFERENCE from Dioxus reactive-context semantics, not run] The effect in Balloons subscribes to `next_id` through `toasts.error` and writes it in the same run. It therefore reruns once after each ticket-failure toast, and again after any later toast anywhere. The rerun is currently a no-op only because `failed` already holds the new set. `dismiss` already uses `peek` on purpose, so this is an oversight in one of the two methods.",
+  "proposal": "In `push`, use `let id = *next_id.peek(); *next_id.write() += 1;` (or `next_id.with_mut`), so Toasts never subscribes callers. No behaviour change.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [],
+  "severity": "P3",
+  "confidence": 0.6,
+  "src": "Frontend.4"
+ },
+ {
+  "title": "Balloons page: 270-line component clones the full snapshot several times per update, and the deliver-or-undo rule is written twice",
+  "files": [
+   "crates/app/src/views/balloons.rs:20-210",
+   "crates/app/src/live.rs:23-31"
+  ],
+  "lens": "dioxus-frontend",
+  "principle": "SRP, avoid needless copies",
+  "smell": "Long Function, Duplicated Code",
+  "evidence": "let snapshot = use_memo(move || live().or_else(|| initial().and_then(Result::ok)));   // clones Snapshot\n...\nlet Some(snapshot) = snapshot() else { ... };      // clones again (and once more inside the failed-toast effect)\nlet mut balloons = snapshot.balloons.clone();      // and again, then per-section `.cloned()` filters,\nScanBox { balloons: snapshot.balloons.clone(), print_jobs: snapshot.print_jobs.clone() }\n// set_delivered and set_print_job_delivered:\nif delivered { spawn(request); } else { toasts.cancelable(message, request); }",
+  "cost": "Every live snapshot (all balloons and print jobs) is deep-cloned about five times per update, and ScanBox props are compared by value. That is fine for tens of rows, but it is avoidable and grows with contest size. The \"deliver at once, undo after a cancelable delay\" rule is copied for balloons and print jobs, so changing the undo behaviour means editing both closures. The page also holds handlers, the failure-toast diff, section ordering and rendering in one function.",
+  "proposal": "Read the memo by reference (`let snapshot = snapshot.read(); let Some(snapshot) = &*snapshot`) and sort references instead of cloning vectors. Add one small `deliver_or_undo(toasts, delivered, undo_message, request)` helper (or a method on `Toasts`) for the rule. Optionally extract the \"newly failed tickets\" diff as a pure function in core::snapshot. Rank low: two copies only, and the performance cost is unmeasured.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [],
+  "severity": "P3",
+  "confidence": 0.5,
+  "src": "Frontend.5"
+ },
+ {
+  "title": "Positional tuples cross the server-function boundary and are destructured in forms",
+  "files": [
+   "crates/app/src/api.rs:151-176",
+   "crates/app/src/views/settings.rs:48-61"
+  ],
+  "lens": "dioxus-frontend",
+  "principle": "data clump, parse-dont-validate",
+  "smell": "Data Clump / primitive obsession",
+  "evidence": "pub async fn ticket_template() -> Result<(String, String), ServerFnError>  // (current, default)\npub async fn map_settings() -> Result<(bool, MapUrl), ServerFnError>\n...\nSome(Ok((current, default))) => rsx! { TicketTemplateForm { current, default } },\nSome(Ok((enabled, url))) => rsx! { MapForm { enabled, url } },",
+  "cost": "`(String, String)` has two same-typed fields, so swapping current and default type-checks and would make Restore default restore the wrong text. The tuple meaning is documented only in a doc comment. This is the app-side half of H8 (the map tuple).",
+  "proposal": "Introduce Parameter Object: `TicketTemplate { current, default }` and `MapSettings { enabled, url }` structs in bode-core (the latter is H8). The forms take the struct as props. Wire format changes only between this app's own client and server, which are built together.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [],
+  "severity": "P3",
+  "confidence": 0.6,
+  "src": "Frontend.6"
+ },
+ {
+  "title": "H10 confirmed: the fake DOMjudge, fake printer and HTTP/TCP plumbing are copy-pasted across 4 test files, and the copies are why the high-value tests are missing",
+  "files": [
+   "crates/backend/tests/tracker.rs:138-207",
+   "crates/backend/tests/auto_print.rs:16-114",
+   "crates/backend/tests/maps.rs:7-28",
+   "crates/backend/tests/printer.rs:29-61",
+   "crates/backend/tests/common/mod.rs:1-12"
+  ],
+  "lens": "tests",
+  "principle": "DRY-rule-of-three (same rule: 'what a DOMjudge/printer/HTTP peer looks like'), tests are code too",
+  "smell": "Duplicated Code / Divergent Change in test support",
+  "evidence": "tracker.rs:151 `async fn fake_domjudge(submissions, judgements: Judgements) -> String` and auto_print.rs:25 `async fn fake_domjudge(done, age, submissions, judgements)` both do: `TcpListener::bind(\"127.0.0.1:0\")`, `socket.read(&mut [0;4096])`, `head.split_whitespace().nth(1)`, `match path.rsplit('/').next()`, the same `\"balloons\"/\"teams\"/\"state\"/\"submissions\"/\"judgements\"` arms and the same `format!(\"HTTP/1.1 200 OK\\r\\ncontent-type: application/json\\r\\ncontent-length: {}...` response. Also duplicated: `type Judgements = Arc<Mutex<&'static str>>` + `fn judgements()`, the `T1_AFTER_T3` const, the `Config{base_url,user:\"balloon\",password:\"secret\",contest_id:\"demo\"}` literal (x3), maps.rs `server()` (a third HTTP writer), auto_print `fake_printer` (tokio) vs printer.rs (std thread listener). 'Nothing listens on port 1' (tracker.rs:19, maps.rs:56) vs 'bind and drop' (printer.rs:54) are two conventions for an unreachable peer.",
+  "cost": "Each fake is fixed to one scenario (tracker: 2 balloons/teams, `state` always `{\"frozen\":null}`, POSTs answered `{}` and never recorded; auto_print: 1 balloon, no groups). So nothing can test delivery success, `/groups`, frozen, a second balloon, a changing balloon list, a downed server after a good refresh, or an event feed. 15+ of the 43 surviving mutants are in exactly those untested paths (see the other findings). The H2 refactor will also need richer scenarios and would have to edit two fakes in lockstep.",
+  "proposal": "Extract Method into `tests/common/`: (1) `FakeDomjudge` builder: `balloons: Vec<FakeBalloon{id,team,done,age_secs}>`, `teams` with groups, mutable `submissions`/`judgements`/`state`/`groups` behind a `Mutex`, records every request as `(method,path)`, answers POST `balloons/{id}/done|undone` by flipping `done`, optional event-feed route that streams lines; one `fn respond(status, content_type, body)`. (2) `FakePrinter { address, received }`. (3) `common::http_server(handler)` reused by maps.rs. (4) `common::closed_port()` (bind and drop) replacing port 1. (5) `common::config(url) -> Config`. Add `#![allow(dead_code)]` in common, as each test crate compiles it alone. Keep tests' existing assertions unchanged; do this first, then add the tests proposed in the other findings.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "tracker.rs",
+   "auto_print.rs",
+   "maps.rs",
+   "printer.rs"
+  ],
+  "severity": "P2",
+  "confidence": 0.9,
+  "src": "TestsBackend.0"
+ },
+ {
+  "title": "Tracker's ticket overlay is untested: printing/finished state shown to subscribers (survivors: finish_printing, tickets, apply_tickets x3)",
+  "files": [
+   "crates/backend/src/tracker.rs:132-210",
+   "crates/backend/tests/tracker.rs:108-114",
+   "crates/backend/tests/auto_print.rs:135-151"
+  ],
+  "lens": "tests",
+  "principle": "tests must pin consumer-visible behaviour before a refactor (H2 touches this class)",
+  "smell": "none",
+  "evidence": "Missed: `replace Tracker::finish_printing with ()`, `Tracker::tickets -> HashMap with HashMap::new()/from_iter([(0|1,Default)])`, `apply_tickets -> bool with true/false`, `apply_tickets: != with ==`.\n```\npub fn start_printing(&self, balloon_id: u32) -> bool { ... self.printing.lock().unwrap().insert(balloon_id) ... send_if_modified(|current| apply_tickets(&mut current.balloons, &tickets)); true }\npub async fn finish_printing(&self, balloon_id: u32) { self.printing.lock().unwrap().remove(&balloon_id); ... }\n```\nThe only start_printing test is the negative `!tracker.start_printing(7)`; auto_print tests read `store.tickets()`, never `tracker.snapshot()`.",
+  "cost": "If finish_printing stopped removing the id, the UI would show 'Printing' forever and the balloon could never be reprinted (start_printing returns false), yet every test passes. The same holds for Printed/Failed shown on the snapshot. Any change to the printing set or to H11/H2 restructuring of `run` is unguarded.",
+  "proposal": "With the FakeDomjudge from the H10 finding (1 balloon) add to tracker.rs/auto_print.rs: (a) `start_printing_shows_printing_then_finish_shows_the_stored_outcome`: run tracker until the balloon is listed; assert `start_printing(1)` is true, `snapshot().balloons[0].ticket == Ticket::Printing` and a second `start_printing(1)` is false; `store.record_printed(1,\"2026-12-01 14:02:33\")` + `finish_printing(1)` -> snapshot ticket `Printed(\"14:02\")`; and start_printing(1) is true again (kills finish_printing, apply_tickets, tickets). (b) the same with `record_failed` -> `Failed(msg)`. (c) a subscriber via `tracker.updates()` gets an update on start_printing and none when nothing changed. (d) in auto_print `a_new_recent_balloon_prints_once` additionally wait for `tracker.snapshot()` to show Printed, then call `Printing::print(1)` again and expect `received.len()==2` (reprint).",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "tracker.rs::a_balloon_that_is_not_listed_is_not_queued_for_printing",
+   "auto_print.rs::a_new_recent_balloon_prints_once"
+  ],
+  "severity": "P1",
+  "confidence": 0.85,
+  "src": "TestsBackend.1"
+ },
+ {
+  "title": "Held-set wiring and Tracker::start_new_contest are untested (survivors: held x3, start_new_contest)",
+  "files": [
+   "crates/backend/src/tracker.rs:55-58",
+   "crates/backend/src/tracker.rs:102-111",
+   "crates/backend/tests/auto_print.rs:157-179",
+   "crates/backend/tests/store.rs:279-298"
+  ],
+  "lens": "tests",
+  "principle": "behaviour must be pinned where the rule lives (H2: hold decision; contest reset)",
+  "smell": "none",
+  "evidence": "Missed: `Tracker::held -> HashSet with HashSet::new()/from_iter([0])/from_iter([1])`, `Tracker::start_new_contest with Ok(())`.\n```\npub async fn start_new_contest(&self) -> anyhow::Result<()> {\n    let _refreshing = self.refreshing.lock().await;\n    self.store.clear_contest().await?;\n    self.held.lock().unwrap().clear();\n    self.publish_print_jobs().await;\n    self.trigger_refresh();\n```\nThe auto_print 'held ... prints when released however old' test passes even with held()==empty because its only balloon (id 1, team t1) becomes the first solve and prints via `b.first_solve` in `to_print`, not via `held`. Store::clear_contest is tested directly; Tracker::start_new_contest never is.",
+  "cost": "The documented rule 'a held balloon prints when released however late' is only checked at the pure `to_print` level; the wiring (`refresh` -> `held.extend` -> `tracker.held()` -> `to_print`) can break silently, and so can a refactor that extracts the hold decision (H2). A start_new_contest that forgot to clear `held` or to republish print jobs passes.",
+  "proposal": "Add to auto_print.rs, with the extended FakeDomjudge: (a) `a_released_balloon_that_is_not_the_first_solve_still_prints`: two balloons of problem p (t1 first, t2 second), both `age` 3600, t3 pending ahead of t1; once t3 is judged WA, wait for balloon 2 to be Printed (kills all three held mutants: id 1 is a first solve, id 2 only prints via `held`). (b) tracker.rs `start_new_contest_clears_jobs_republishes_and_forgets_holds`: register a print job via `print_jobs::register`, run a refresh with a held balloon, call `tracker.start_new_contest()`; assert `store.print_jobs()` empty, `tracker.snapshot().print_jobs == Some(vec![])`, `tracker.held().is_empty()`.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "auto_print.rs::a_balloon_held_for_the_first_solve_prints_when_released_however_old",
+   "store.rs::clear_contest_forgets_tickets_and_print_jobs_but_not_job_ids",
+   "printing.rs::a_held_balloon_prints_however_old"
+  ],
+  "severity": "P1",
+  "confidence": 0.85,
+  "src": "TestsBackend.2"
+ },
+ {
+  "title": "DOMjudge-facing Tracker/Client behaviour with no test: delivery success path, trigger_refresh, groups, frozen, publish_print_jobs notifications (survivors: trigger_refresh, groups x2, fetch_groups, frozen, publish_print_jobs !=)",
+  "files": [
+   "crates/backend/src/tracker.rs:71-74",
+   "crates/backend/src/tracker.rs:113-130",
+   "crates/backend/src/tracker.rs:161-173",
+   "crates/backend/src/tracker.rs:230-237",
+   "crates/backend/src/tracker.rs:350-360",
+   "crates/backend/src/domjudge.rs:162-185",
+   "crates/backend/tests/tracker.rs:61-97"
+  ],
+  "lens": "tests",
+  "principle": "tests must cover the success path, not only 'fails when unreachable'",
+  "smell": "none",
+  "evidence": "Missed: `trigger_refresh with ()`, `groups -> Ok(None)/Ok(Some(vec![]))`, `Client::fetch_groups -> Ok(vec![])`, `delete field frozen from Snapshot in fetch`, `publish_print_jobs: != with ==`.\nTests for `set_delivered` are `..._without_connection_fails`, `..._on_unreachable_domjudge_fails`, `set_undelivered_on_unreachable...`: only error paths and only the error message. The fake in tracker.rs answers `\"state\" => {\"frozen\":null,\"thawed\":null}` and `_ => \"{}\"` for every POST.",
+  "cost": "`/done` vs `/undone` URL choice, the POST method, the follow-up refresh, the groups endpoint used by the filters page and the frozen banner could all regress unseen. trigger_refresh is invisible because the 5 s interval and `wait_for(20 s)` mask it, so the 'fast path' promise (event feed, deliveries, print jobs trigger a refresh within REFRESH_PAUSE) has no test. `send_if_modified` semantics (subscribers wake only on change) are untested; the existing print-job tests read `snapshot()`, which updates even when no notification is sent.",
+  "proposal": "With the H10 FakeDomjudge (records requests, mutable state, `done` flips on POST): (1) `set_delivered_posts_done_then_undone` asserting the recorded `(POST, /api/v4/contests/demo/balloons/1/done)` and `/undone`, with a basic-auth header check; (2) `a_trigger_refreshes_before_the_next_tick`: after the first snapshot, flip the fake's balloon to `done` and `trigger_refresh()`; assert the snapshot shows it within 3 s (tick is 5 s; kills trigger_refresh); (3) `groups_lists_the_contest_groups` + `groups_without_connection_is_none`; (4) `a_frozen_contest_sets_the_flag` with state `{\"frozen\":\"2026-12-19T12:00:00Z\",\"thawed\":null}`; (5) `publish_print_jobs_wakes_subscribers_only_on_a_change`: consume `updates()`, register a job -> an update arrives within 1 s; `publish_print_jobs()` again -> `timeout(300ms, updates.next())` elapses.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "tracker.rs::set_delivered_*",
+   "tracker.rs::updates_follow_the_running_tracker",
+   "print_jobs.rs::register_publishes_the_job"
+  ],
+  "severity": "P1",
+  "confidence": 0.85,
+  "src": "TestsBackend.3"
+ },
+ {
+  "title": "Auto-print window and 'auto print off' are only unit-tested; unix_now and the auto_print guard survive (unix_now x3, print_new_balloons guard)",
+  "files": [
+   "crates/backend/src/printing.rs:26-35",
+   "crates/backend/src/printing.rs:195-221",
+   "crates/backend/tests/auto_print.rs:84-114",
+   "crates/backend/tests/auto_print.rs:135-193"
+  ],
+  "lens": "tests",
+  "principle": "integration test for the wiring of a pure function",
+  "smell": "none",
+  "evidence": "Missed: `unix_now -> f64 with 0.0/1.0/-1.0`, `replace match guard settings.auto_print with true in print_new_balloons`.\n```\nmatch self.store.printer_settings().await {\n    Ok(settings) if settings.auto_print => {}\n    Ok(_) => continue,\n...\nto_print(&snapshot.balloons, &new, unix_now(), &self.tracker.held())\n```\n`run_bode` hardcodes `auto_print: true` and every integration test uses age 0, 3600-with-hold, or delivered; no integration test has an old, non-held, non-first-solve balloon, nor auto print off. With unix_now()=0 `now - at <= window` is negative, so every balloon looks recent and nothing notices.",
+  "cost": "A wrong clock (units, f64 vs u64 secs, H3 timestamp type) makes every old balloon print on startup, or none, and a missing guard would print with auto print off and mark balloons seen; neither is caught. The H3/H6 refactors will touch this function.",
+  "proposal": "Parametrise `run_bode` by `auto_print` and add: (a) `an_old_balloon_is_seen_but_not_printed`: `run_bode(done=false, age=3600, \"[]\", ...)`; wait until `store.tickets()` contains id 1, `refresh_a_few_times`, assert printer received nothing (kills the three unix_now mutants); (b) `with_auto_print_off_nothing_prints_and_nothing_is_marked_seen`: auto_print false, assert printer empty and `store.tickets()` empty (kills the guard).",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "printing.rs (to_print unit tests)",
+   "auto_print.rs::a_new_recent_balloon_prints_once"
+  ],
+  "severity": "P1",
+  "confidence": 0.9,
+  "src": "TestsBackend.4"
+ },
+ {
+  "title": "H6 characterization missing: Printing::check_template, test_print, map fetching, failure recording and no-retry-on-bad-address have no test (survivors: map x4, check_template x3, test_print)",
+  "files": [
+   "crates/backend/src/printing.rs:92-189",
+   "crates/backend/tests/auto_print.rs",
+   "crates/backend/tests/printer.rs"
+  ],
+  "lens": "tests",
+  "principle": "characterize before changing (the plan asks for survivors in touched code to be killed first; H6 = route test prints through the queue, split print_with_retries)",
+  "smell": "none",
+  "evidence": "Missed: `Printing::map -> None/Some(vec![])/Some(vec![0])/Some(vec![1])`, `check_template -> Ok(vec![]/[0]/[1])`, `test_print -> Ok(())`.\n```\n// A missing or malformed address won't get better with a retry.\nsettings.host_port().map_err(anyhow::Error::msg)?;\n...\nlet mut result = self.send(&settings, &png).await;\nfor delay in RETRY_DELAYS { if result.is_ok() { break; } tokio::time::sleep(delay).await; ...\n```\nprinting.rs tests only cover the pure `to_print`; `Printing` is exercised only by the happy auto-print path with maps off. The retry loop, `record_failed` from `run`, and the map toggle/URL template are not exercised at all.",
+  "cost": "The 'ticket without a map beats no ticket', 'bad address fails at once', 'failures are recorded on the ticket and shown' and 'test print does reach the printer' rules can all regress; the H6 refactor (queue routing, splitting print_with_retries into prepare/render/send) has no safety net.",
+  "proposal": "New tests/printing_queue.rs on the H10 fakes: (1) `check_template_renders_at_the_printers_paper_width`: store width 384, `Printing::new(store, tracker).check_template(\"...\")` returns a PNG of width 384 (+-1), and `\"#nope\"` errors (kills check_template). (2) `test_print_sends_the_sample_to_the_printer` with FakePrinter: received contains `\\x1dv0` and cut; with `closed_port()` address it errors (kills test_print). (3) `a_ticket_carries_its_team_map`: map on, `map_url` = fake map server serving a real PNG (render one with `Renderer`), assert the map server got 1 request and the printed bytes are longer than without map (kills map -> None and the Some(garbage) variants, which fall back to a map-less ticket). (4) `a_map_server_error_still_prints`. (5) `an_empty_printer_address_fails_the_ticket_without_retrying`: `printing.print(1)`; within 2 s `store.tickets()[1]` is `Failed(..)` (a retry would take 7 s). (6) optional, slow (~3 s): printer that only starts listening after ~1.5 s, ticket still ends `Printed` (retry loop).",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "maps.rs",
+   "printer.rs",
+   "ticket.rs"
+  ],
+  "severity": "P1",
+  "confidence": 0.8,
+  "src": "TestsBackend.5"
+ },
+ {
+  "title": "event_feed.rs has no test at all (survivors: follow backoff *->/, read replaced, delete !, != -> ==)",
+  "files": [
+   "crates/backend/src/event_feed.rs:15-40",
+   "crates/backend/tests/"
+  ],
+  "lens": "tests",
+  "principle": "untested module with its own control flow",
+  "smell": "none",
+  "evidence": "Missed: `event_feed.rs:25:28 replace * with / in follow`, `:32 replace read with ()`, `:33 delete ! in read`, `:35 replace != with == in read`.\n```\nwhile let Ok(Some(chunk)) = response.chunk().await {\n    if !chunk.trim_ascii().is_empty() { tracker.trigger_refresh(); }\n    else if store.domjudge_config().await.ok().flatten().as_ref() != Some(config) { return; }\n}\n...\nbackoff = (backoff * 2).min(MAX_BACKOFF);\n```",
+  "cost": "Two behaviours the docs promise are unpinned: an event (non-blank line) triggers a refresh immediately, and a keep-alive after the connection was changed drops the stale feed (otherwise a feed of the old contest keeps refreshing/leaks). The reconnect backoff arithmetic is also unchecked (`/` gives 0 s: a busy loop against a dead server).",
+  "proposal": "With the FakeDomjudge gaining an `event-feed` route that writes chunked body parts on demand: (1) `an_event_triggers_a_refresh`: `tokio::spawn(follow(&store,&tracker))` (needs `Arc`/leak or a `'static` store clone), start the fake feed, push one JSON line, assert the fake's `/balloons` hit count rises within 2 s without any tick (tracker not `run`: only `trigger_refresh` -> assert via `refresh_requested` is private, so run the tracker and count requests); (2) `a_keep_alive_after_a_config_change_closes_the_feed`: push `\\n`, change the stored contest, push `\\n`, assert the fake sees the connection closed and a new feed request. (3) `a_dead_server_is_retried_with_growing_backoff` is only testable with a pure `next_backoff(Duration)->Duration` (Extract Method, one-line); then assert 1,2,4,...,60 s. Items (1)-(2) are real logic; (3) is optional.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "none"
+  ],
+  "severity": "P2",
+  "confidence": 0.8,
+  "src": "TestsBackend.6"
+ },
+ {
+  "title": "H3 characterization: the time text the store records and shows (YYYY-MM-DD HH:MM:SS, HH:MM) is never asserted (survivors: clock::now x2; also unix_now, hours_minutes)",
+  "files": [
+   "crates/backend/src/clock.rs:1-6",
+   "crates/backend/src/store.rs:407-411",
+   "crates/backend/src/print_jobs.rs:85-95",
+   "crates/backend/src/printing.rs:73-78",
+   "crates/backend/tests/print_jobs.rs:64-84",
+   "crates/backend/tests/store.rs:164-190"
+  ],
+  "lens": "tests",
+  "principle": "characterize before changing (H3 replaces strings by a timestamp type; the plan forbids changing stored text)",
+  "smell": "Primitive Obsession (as the cause)",
+  "evidence": "Missed: `clock.rs:5 replace now -> String with String::new()` and `with \"xyzzy\".into()`.\n```\npub fn now(format: &str) -> String { jiff::ZonedDateTime::now().strftime(format).to_string() }\n...\nfn hours_minutes(at: &str) -> String { at.get(11..16).unwrap_or(at).to_string() }\n```\nstore.rs tests feed hand-written `\"2026-12-01 14:02:33\"`; print_jobs tests check `team_name`/`ip`/`done` but never `received_at`; auto_print tests match `Printed(_)`. With `now()=\"xyzzy\"`, `hours_minutes` returns `\"xyzzy\"` and everything is green.",
+  "cost": "Nothing proves the format passed by `register`/`run` matches what `hours_minutes` slices, nor that the stored column is the documented text. An H3 refactor (new timestamp type, one formatting place) could change the stored text (breaking deployed DBs, no migration) and no test would fail.",
+  "proposal": "Add (1) in print_jobs.rs `register_records_the_local_time_as_hh_mm`: after `register`, `tracker.snapshot().print_jobs.unwrap()[0].received_at` matches `^\\d\\d:\\d\\d$` (hand check by chars; no regex dep) and equals `jiff` local `%H:%M` within a minute; (2) a raw-text check through the crate's own `sqlx` dependency (usable from integration tests): open `SqlitePool` on `dir.path().join(\"db.db\")` and `SELECT received_at FROM print_jobs` / `printed_at FROM tickets` after an auto print, asserting the `YYYY-MM-DD HH:MM:SS` shape (10 digits+dashes, space, 8 chars); (3) in auto_print, `Ticket::Printed(t)` with `t` shaped `HH:MM`. These pass on today's code and survive the H3 refactor only if the stored text is unchanged.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "store.rs::tickets_record_prints_and_failures",
+   "print_jobs.rs::register_publishes_the_job"
+  ],
+  "severity": "P2",
+  "confidence": 0.85,
+  "src": "TestsBackend.7"
+ },
+ {
+  "title": "Ticket template contract and rendered pixels are untested (survivors: TicketData::inputs ==, check location field, render_as_is += x2; timeouts on page_width_mm and DPI math)",
+  "files": [
+   "crates/backend/src/ticket.rs:75-105",
+   "crates/backend/src/ticket.rs:163-178",
+   "crates/backend/src/ticket.rs:203-231",
+   "crates/backend/tests/ticket.rs:1-127"
+  ],
+  "lens": "tests",
+  "principle": "tests must pin what users of custom templates depend on (the `sys.inputs` keys are a public contract documented on the settings page)",
+  "smell": "none",
+  "evidence": "Missed: `ticket.rs:79 replace == with != in TicketData::inputs`, `:172 delete field location in check`, `:226 replace += with -= / *= in render_as_is`. Timeout (caught only by running forever): `:84 / with % / *` (page_width_mm), `:218 / with % / *` (pixel_per_pt).\n```\n.filter(|(_, done)| delivered.is_none_or(|d| d == *done))   // delivered vs in_delivery lists\n...\nlet plain = TicketData { location: None, map: Some(png.clone()), ..TicketData::sample() };\n...\nfor channel in &mut pixel[..3] { *channel += paper; }\n```\nTests only look at PNG width/height and at `check` erroring. The `delivered`/`in_delivery`/`balloons`/`datetime`/`ticket_id`/`team_name` inputs are never read by a test template; the pixels are never inspected. `typst_render` already fills the page white, so `paper` is 0 and `-= 0` is equivalent, but `*= paper` turns the whole ticket black and still passes.",
+  "cost": "Swapping the delivered and in-delivery lists, dropping a key, or printing a black ticket stays green. The 4 timeouts mean a wrong page width or DPI is only 'detected' after minutes of rendering a huge page; a unit-level assertion would fail instantly.",
+  "proposal": "(1) Contract test via `Renderer::check` (no fallback, sample data A,B delivered, C not; compiles before layout so it is fast): a template with `#assert.eq(sys.inputs.delivered, \"A,B\")`, `in_delivery == \"C\"`, `balloons == \"A,B,C\"`, `problem == \"C\"`, `ticket_id == \"41\"`, `first_solve == \"true\"`, `datetime`, `team_name`, `location`, and `calc.abs(float(sys.inputs.page_width_mm) - 576/203*25.4) < 0.01` for 576 dots (kills inputs, page_width_mm mutants fast). (2) `check` second-variant: `#if \"map\" in sys.inputs { assert.eq(sys.inputs.location, \"\") }` (kills the location field deletion). (3) Pixel test: either a golden byte-compare of `Renderer::new().render(&TicketData::sample(), 576, None)` against a checked-in PNG (a new file in tests/; the plan already keeps `review/baseline/ticket-golden.png`), or, without a binary file, assert the PNG is neither tiny nor all black (e.g. encoded length > 4 KiB for the default template). Decide whether the white-fill loop is dead code (typst fills white) before keeping it.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none (a new binary test fixture, if the golden route is chosen)",
+  "tests_covering": [
+   "ticket.rs::renders_as_wide_as_the_print_head",
+   "ticket.rs::check_* (5 tests)"
+  ],
+  "severity": "P2",
+  "confidence": 0.75,
+  "src": "TestsBackend.8"
+ },
+ {
+  "title": "H2 characterization: first-solve decision has edge cases nobody tests (later judgement wins, equal times, per-problem independence, delivered balloon of a waiting problem)",
+  "files": [
+   "crates/backend/src/first_solve.rs:33-70",
+   "crates/backend/src/tracker.rs:251-318",
+   "crates/backend/tests/first_solve.rs:1-113",
+   "crates/backend/tests/tracker.rs:209-309"
+  ],
+  "lens": "tests",
+  "principle": "characterize before extracting a pure hold/flag function (H2); logic stated in comments but not asserted",
+  "smell": "none",
+  "evidence": "```\n// DOMjudge lists judgements by id, so a later one for a submission wins.\nlet verdicts: HashMap<&str,..> = judgements.iter().map(..).collect();\n// Stable, so equal times keep DOMjudge's order.\ncounting.sort_by_key(|(at, _)| *at);\n...\nlet hold = !b.done && waiting.contains(&b.problem_id) && !excluded.contains(b.team_id.as_str());\n```\n`sub()` in first_solve.rs hard-codes `problem_id: \"p\"`, so every test is a single problem. No mutant survives here only because cargo-mutants has no mutant for a deleted `&& !b.done` or for `collect()` order semantics.",
+  "cost": "The H2 extraction will move the `retain`/`settled` logic and the `first_solves()` rules; nothing asserts: a rejudged submission (WA then AC in the list) uses the last verdict; two submissions with equal time resolve in listed order; a waiting problem does not hold another problem's balloons; a delivered balloon of a waiting problem stays visible (not held) but is not flagged; the settled-problem shortcut skips fetching (only the all-excluded variant is tested); an excluded team's unparsable time doesn't fail (filter happens before parse).",
+  "proposal": "Add to tests/first_solve.rs (pure, ms): `a_later_judgement_of_a_submission_wins` ([s1 WA, s1 AC] -> team; [s1 AC, s1 None] -> Waiting), `equal_times_keep_the_listed_order`, `problems_are_independent` (make `sub` take the problem id; p waiting, q has a winner), `an_excluded_team_with_an_unreadable_time_is_ignored`. Add to tests/tracker.rs: `a_delivered_balloon_of_a_waiting_problem_is_not_held` (fake with `done:true` balloon), and `a_settled_problem_is_not_fetched_again` (record first solve in the store, then serve `\"not json\"` submissions for a balloon of that problem: refresh stays Ok and `first_solve` is true).",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "first_solve.rs (8 tests)",
+   "tracker.rs::refresh_holds_balloons_until_the_first_solve_is_certain",
+   "tracker.rs::a_released_first_solve_stays_with_its_team_after_a_rejudge"
+  ],
+  "severity": "P2",
+  "confidence": 0.8,
+  "src": "TestsBackend.9"
+ },
+ {
+  "title": "H11 error paths ('log and keep the old print jobs / balloons') have no test, and a technique exists that needs no new seam",
+  "files": [
+   "crates/backend/src/tracker.rs:85-100",
+   "crates/backend/src/tracker.rs:161-181",
+   "crates/backend/tests/tracker.rs",
+   "crates/backend/tests/common/mod.rs:6-12"
+  ],
+  "lens": "tests",
+  "principle": "tests before de-duplicating error handling",
+  "smell": "Duplicated Code (as the subject)",
+  "evidence": "```\nnew.print_jobs = match self.print_jobs().await { Ok(jobs) => jobs, Err(e) => { eprintln!(\"reading print jobs: {e:#}\"); self.sender.borrow().print_jobs.clone() } };\n...\nErr(e) => eprintln!(\"reading print jobs: {e:#}\"),   // publish_print_jobs: keeps current, no change\n```\nNeither branch, nor `tickets()`'s `unwrap_or_else` (everything shows as not printed) is executed by any test. Likewise Tracker::run's `Snapshot::merge` on `Error` status (keep the last balloons when DOMjudge goes down) is only unit-tested in core, not through the tracker with a server that goes away.",
+  "cost": "H11 wants one method for both sites; whether it keeps the old jobs on error and doesn't clear them can't be verified today. `Store` hides its pool, which may look like it blocks the tests, but integration tests may use the crate's own `sqlx` dependency.",
+  "proposal": "In tests: second `SqlitePool::connect` to `dir.path().join(\"db.db\")`, `DROP TABLE print_jobs` after one job was registered; then assert `tracker.publish_print_jobs()` leaves `snapshot().print_jobs` unchanged (Some, 1 job), and that a running refresh does too (kill: neither clears). Add a `fresh_store_with_path()` or let `fresh_store` return the path via the `TempDir`. Plus `balloons_stay_when_domjudge_goes_down`: FakeDomjudge with a `shutdown()` after the first good refresh; the snapshot keeps its balloons with `status Error(_)`.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "none"
+  ],
+  "severity": "P2",
+  "confidence": 0.7,
+  "src": "TestsBackend.10"
+ },
+ {
+  "title": "Survivors triage: small real gaps (Config Debug redaction, boolean text) vs equivalent/irrelevant mutants, and the one concurrency invariant (mark_seen race)",
+  "files": [
+   "crates/backend/src/domjudge.rs:71-81",
+   "crates/backend/src/print_jobs.rs:40-49",
+   "crates/backend/src/store.rs:220-249",
+   "crates/backend/src/ticket.rs:181-201"
+  ],
+  "lens": "tests",
+  "principle": "use mutation results to separate gaps from noise",
+  "smell": "none",
+  "evidence": "Real but cheap: `domjudge.rs:74 replace <Config as Debug>::fmt with Ok(Default::default())` (the 'password never in logs' guarantee; the derive would also pass) and `print_jobs.rs:46 delete match arm Value::Bool(b)` (documented 'a string, number or boolean as trimmed text'). Race-only: `store.rs:243 replace > with >= in mark_seen` (`inserted > 0`, the comment 'The insert still decides what is new: another task may have won the race'): equal behaviour unless two tasks mark the same id concurrently. Equivalent: `ticket.rs:188 replace match guard ticket.map.is_some() with true in render_with` (without a map the retry renders the same ticket and returns the same error, one extra render and log line); `ticket.rs:226 += -> -=` (paper is 0 since typst fills white).",
+  "cost": "Without sorting these out the 43-survivor list looks like 43 gaps; most real ones are covered by the other findings. The redaction guarantee is a security property with no test.",
+  "proposal": "(1) `config_debug_hides_the_password`: `format!(\"{:?}\", cfg)` contains `\"***\"` and not the password (domjudge_config.rs). (2) extend `takes_numbers_as_text` with `{\"name\":true}` -> `\"true\"`. (3) mark_seen: `tokio::join!` two `mark_seen(&[1,2,3])` on a multi-thread runtime, repeated ~20 times on fresh stores; assert the two returned sets are disjoint and their union is `[1,2,3]` (can only fail when the interleaving occurs, so it kills the mutant probabilistically; SQLite serialises the writes so it won't flake red on correct code). Otherwise accept as equivalent. (4) Record `render_with` guard and `-=` as equivalent/not worth a test; the four `ticket.rs` timeouts are covered by the contract test in the ticket finding.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "domjudge_config.rs",
+   "print_jobs.rs::takes_numbers_as_text",
+   "store.rs::mark_seen_returns_only_new_balloons"
+  ],
+  "severity": "P3",
+  "confidence": 0.8,
+  "src": "TestsBackend.11"
+ },
+ {
+  "title": "Tests coupled to wording/environment, and one 40-line omnibus store test that guards H1",
+  "files": [
+   "crates/backend/tests/ticket.rs:98-122",
+   "crates/backend/tests/tracker.rs:19-30",
+   "crates/backend/tests/tracker.rs:61-97",
+   "crates/backend/tests/auto_print.rs:127-133",
+   "crates/backend/tests/store.rs:192-232"
+  ],
+  "lens": "tests",
+  "principle": "tests assert behaviour, not incidental text or environment; failures should name one cause",
+  "smell": "Obscure Test / Assertion Roulette",
+  "evidence": "`assert!(format!(\"{err:#}\").contains(\"unknown variable\"))` and `contains(\"unexpected argument\")` (ticket.rs) depend on Typst's wording; `contains(\"marking balloon 1 delivered\")` on anyhow context text; 'Nothing listens on port 1' relies on the host; `refresh_a_few_times` sleeps 3x600 ms to prove a negative (so each such test costs 1.8 s and passes if the system is merely slow); `a_first_solve_never_moves_and_is_forgotten_with_the_contest_or_filters` makes 9 assertions over 6 settings changes in one test.",
+  "cost": "A Typst upgrade or a context rename breaks tests with no behaviour change; a failure in the middle of the omnibus test hides the later rules (this is the main safety net for H1's four `DELETE FROM first_solves` sites, which will be restructured). Slow negative assertions make the auto_print suite the longest in the crate.",
+  "proposal": "Split the store omnibus into one test per rule (contest change clears, same contest keeps on password change, filter change clears, unchanged filters keep, clear_contest clears, stale refresh dropped) using the `record` helper: pure reorganisation, same assertions. Assert on `err.is_err()` plus the mutated line's own marker where possible (e.g. check unknown-variable by compile success of a good template instead of error text) or keep and accept the Typst coupling consciously. Replace port 1 with `common::closed_port()`. For negative assertions, wait on a positive marker (`store.tickets()` contains the id, as `a_delivered_balloon_prints_nothing` already does) instead of fixed sleeps.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "store.rs::a_first_solve_never_moves_and_is_forgotten_with_the_contest_or_filters",
+   "ticket.rs::check_*"
+  ],
+  "severity": "P3",
+  "confidence": 0.6,
+  "src": "TestsBackend.12"
+ },
+ {
+  "title": "Scan-box lookup logic (outcome, dedupe, item text) is untested and invisible to the mutation gate",
+  "files": [
+   "crates/app/src/components/scan_box.rs:259-300",
+   "crates/app/src/components/scan_box.rs:55-90",
+   "crates/core/src/scan.rs:1-27"
+  ],
+  "lens": "tests",
+  "principle": "functional-core/imperative-shell; SRP",
+  "smell": "Mixed UI and decision logic (untestable logic in a component)",
+  "evidence": "fn outcome(text: &str, balloons: &[Balloon], print_jobs: Option<&[PrintJob]>) -> Outcome {\n    let found = match scan::parse(text) {\n        None => return Outcome::Problem(format!(\"\\\"{text}\\\" is not a Bode code. Scan it again.\")),\n        Some(Code::Balloon(id)) => balloons.iter().find(|b| b.id == id).map(|b| (Item::Balloon(b.clone()), b.done)).ok_or(format!(\"There's no balloon B{id}. ...\")),\n        Some(Code::PrintJob(id)) => { let Some(print_jobs) = print_jobs else { return Outcome::Problem(format!(\"P{id} is a print job, and print jobs are turned off ...\")); }; ... }\n    };\n    match found { Err(m) => Outcome::Problem(m), Ok((item, true)) => Outcome::AlreadyDelivered(item), Ok((item, false)) => Outcome::Delivery { item, state: Delivery::Countdown(COUNTDOWN) } }\n}\n// plus Item::name()/detail() and in_progress(&[Scan], Code)",
+  "cost": "This is the path runners use to mark balloons delivered at contest time. It has six branches (not a code, unknown balloon, unknown print job, print jobs off, already delivered, deliverable) and about six operator-facing messages. None of it can be tested: crates/app has no tests, and the mutation baseline only covers bode-core and bode-backend. A change to the lookup (for example H8, a data clump in map settings, or a snapshot reshape) is therefore not covered by any automated check, and `cargo mutants` can never flag a weak test there. The lookup depends only on core types (Balloon, PrintJob, scan::Code), so nothing in it needs Dioxus.",
+  "proposal": "Extract Method into core: `scan::lookup(text:&str, balloons:&[Balloon], print_jobs:Option<&[PrintJob]>) -> Lookup` where `enum Lookup { Problem(String), AlreadyDelivered(Item), Deliver(Item) }`. Move `Item` (code/name/detail) to core with it. The component keeps COUNTDOWN, `Delivery` state, `Scan`, and rendering, and maps Lookup to Outcome. Add core/tests/scan.rs cases: unknown id, print jobs off (None) versus `Some(&[])`, done balloon gives AlreadyDelivered, case-insensitive lookup, exact messages, `detail()` for a print job with team and ip versus no team. `in_progress` could follow, taking a list of (Code, is_failed).",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/core/tests/scan.rs (parse only)"
+  ],
+  "severity": "P1",
+  "confidence": 0.85,
+  "src": "TestsCore.0"
+ },
+ {
+  "title": "Other pure rules stuck in app components: ticket text colour, newly-failed toast diff, view-kind selection",
+  "files": [
+   "crates/app/src/components/balloon_card.rs:84-93",
+   "crates/app/src/views/balloons.rs:46-62",
+   "crates/app/src/views/balloons.rs:100-111",
+   "crates/app/src/api.rs:212-220"
+  ],
+  "lens": "tests",
+  "principle": "functional core / testability",
+  "smell": "Logic in the UI layer (feature envy on Balloon data)",
+  "evidence": "fn text_color(rgb: &str) -> &'static str {\n    let channel = |i: usize| rgb.get(i..i + 2).and_then(|hex| u8::from_str_radix(hex, 16).ok()).map_or(0.0, f32::from);\n    let luminance = 0.299 * channel(1) + 0.587 * channel(3) + 0.114 * channel(5);\n    if luminance > 150.0 { \"black\" } else { \"white\" }\n}\n// balloons.rs: `now` = ids with Ticket::Failed; toast for each balloon not in `before` whose ticket is Failed; `None` before first snapshot\n// balloons.rs: kinds = match (prints_on, view.prints_first) {..}.filter(..)",
+  "cost": "Each of these is a small rule with edge cases and no test. For text_color the edge cases are the 150 threshold, malformed or short `rgb`, and missing '#'. For the toast diff they are the `None` first-snapshot rule and a ticket that is still Failed on the next snapshot not toasting twice. For the kinds selection they are the interaction of `prints_on`, `prints_first` and the `balloons`/`prints` toggles. They run only in the browser, so a regression shows up only in a manual dx serve check. `Balloon` already carries `problem_rgb` and `ticket` in core, so the rules belong next to the data.",
+  "proposal": "Move the pure parts to core: `Balloon::text_color()` (or `rgb::text_color`), `Snapshot::newly_failed(before:&HashSet<u32>) -> Vec<&Balloon>` (or a free fn), and an enum-returning `view::kinds(prints_on, view)` only if Prefs/View moves too (otherwise leave it). Keep the rsx and toast calls in the app. Add one core test file per rule. Lower priority than the scan-box finding; do text_color and the toast diff, skip kinds unless View moves.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [],
+  "severity": "P3",
+  "confidence": 0.6,
+  "src": "TestsCore.1"
+ },
+ {
+  "title": "Settings and map validators: tests assert substrings or is_err, so messages are not pinned, and one mutant survives plus one times out",
+  "files": [
+   "crates/core/tests/settings.rs:11-98",
+   "crates/core/tests/map.rs:37-66",
+   "crates/core/src/settings.rs:16-130",
+   "crates/core/src/map.rs:14-46"
+  ],
+  "lens": "tests",
+  "principle": "characterization tests before refactor; parse-dont-validate",
+  "smell": "Weak assertions (substring / is_err) over user-facing contract",
+  "evidence": "// tests/settings.rs\nassert!(printer(\"host:abc\", 576, false).validate().is_err());\nassert!(printer(\":9100\", 576, false).validate().is_err());\nassert!(printer(\"host\", 500, false).validate().is_err());\nassert!(printer(\"\", 576, true).validate().is_err());\n// tests/map.rs\nassert_eq!(url(\"  \").normalized(), MapUrl::default());   // survives `normalized -> Default::default()`\n// mutants-core-missed: map.rs:16:9 replace MapUrl::normalized -> Self with Default::default()\n// mutants-core-timeout: map.rs:43:32 replace + with - in MapUrl::validate",
+  "cost": "H4 plans to merge normalized()+validate() into one parse step and says 'keep messages identical'. Today nothing can prove it. The PrinterSettings tests never look at the message, so `Err(\"No printer address set.\")` could replace 'Set the printer address before turning on automatic printing.' unnoticed, or the width message could swap with the port message. The map test for `normalized` uses an input where the mutant `Default::default()` is indistinguishable from the correct result, because only whitespace-only input is tried. The `+ -> -` mutant is detected only by an infinite loop (timeout), so a real regression in placeholder scanning would hang CI rather than fail an assertion; no test validates a URL with two placeholders, or one placeholder after a '}' . Missing edge cases that characterize current behaviour: `host_port(\"::1\")` returns host \":\" and port 1, `host:99999`, width 8, 1024, 0, 1032 (a multiple of 8 above the limit), DomjudgeConnection with `http://` only, `validate()` on un-normalized input (the scheme check does not trim, the empty check does).",
+  "proposal": "Before H4, add tests that pin exact messages (assert_eq on the Err string) for every branch of the three validators, and a non-trivial `normalized` case for MapUrl (`\"  https://m/{team_id}  \"` -> trimmed). Also add a two-placeholder validate case with `assert_eq!(Ok)` and `{team_id}{location}` back to back. Add IPv6/overflow-port cases as characterization of today's behaviour, not as a fix. These tests kill the surviving mutant and make the timeout a normal failure. When H4 lands, update only the call shape (parse/TryFrom), not the expected strings.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/core/tests/settings.rs",
+   "crates/core/tests/map.rs"
+  ],
+  "severity": "P2",
+  "confidence": 0.85,
+  "src": "TestsCore.2"
+ },
+ {
+  "title": "Core tests miss state that merge() and from_domjudge() carry but never assert",
+  "files": [
+   "crates/core/tests/snapshot.rs:64-96",
+   "crates/core/src/snapshot.rs:36-50",
+   "crates/core/tests/balloon.rs:30-35",
+   "crates/core/src/balloon.rs:33-35",
+   "crates/core/src/balloon.rs:97"
+  ],
+  "lens": "tests",
+  "principle": "missing edge cases",
+  "smell": "Incomplete assertions",
+  "evidence": "// snapshot.rs: on error, `..self.clone()` keeps balloons, frozen AND held_problems\nlet wanted = match new.status { DomjudgeStatus::Error(e) => Snapshot { status: Error(e), print_jobs: new.print_jobs, ..self.clone() }, _ => new };\n// tests/snapshot.rs error_keeps_balloons_and_frozen asserts only balloons, frozen, status\n// tests/balloon.rs\nfn filters(hidden: &[&str]) -> GroupFilters { GroupFilters { hidden: ..., no_first_solve: HashSet::new() } }\n// balloon.rs: submitted_at: balloon.time.parse().ok()   // f64::from_str also accepts \"NaN\" and \"inf\"",
+  "cost": "`held_problems` is never set in any snapshot test, so a rewrite of merge() (for example listing kept fields explicitly, which is the natural cleanup for a struct-update) could drop the held banner on a DOMjudge hiccup and still pass. The balloon tests never put anything in `no_first_solve`, so nothing checks that this set does not hide balloons (hidden and no_first_solve are separate rules in GroupFilters). `\"NaN\".parse::<f64>()` is Ok, and `now - NaN <= window` is false, so an unreadable-looking time is treated as old, which contradicts the 'unknown counts as recent' rule that auto-print relies on. This is exotic input, so the finding on it is low confidence; the test would only record the current behaviour.",
+  "proposal": "Add `held_problems: vec![\"A\".into()]` to the fixture in error_keeps_balloons_and_frozen and assert it survives. Add a balloon test with `no_first_solve` containing the team's group that expects the balloon visible. Optionally pin `time: \"NaN\"` and report the result to the owner as a possible bug (fix would be a behaviour change, so out of scope here).",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/core/tests/snapshot.rs",
+   "crates/core/tests/balloon.rs"
+  ],
+  "severity": "P3",
+  "confidence": 0.7,
+  "src": "TestsCore.3"
+ },
+ {
+  "title": "Wire-type tests in core use thin fixtures and skip Submission and Judgement entirely",
+  "files": [
+   "crates/core/tests/domjudge.rs:3-27",
+   "crates/core/src/domjudge.rs:38-56"
+  ],
+  "lens": "tests",
+  "principle": "contract tests against the real shape",
+  "smell": "Weak assertions (partial field checks)",
+  "evidence": "let b: Balloon = serde_json::from_str(json).unwrap();\nassert_eq!(b.balloon_id, 41);\nassert_eq!(b.location.as_deref(), Some(\"Room 2, seat 14\"))\n// no test for domjudge::Submission or domjudge::Judgement (judgement_type_id: Option<String>)",
+  "cost": "The Balloon fixture is a realistic DOMjudge payload, but only 2 of 9 fields are asserted. Renamed or mistyped fields (`teamid`, `contestproblem`, `time`, `done`) are not checked. Missing keys on Option fields (`location`, `judgement_type_id`) silently deserialize to None, so a wrong `#[serde(rename)]` on them passes any test that uses hand-written JSON. The first-solve rule (backend) rests on Submission and Judgement. Backend tests feed it JSON written by the test author, not a payload captured from DOMjudge, so the shape the rule depends on (RFC 3339 `time` with milliseconds, `judgement_type_id: null` while judging, `\"AC\"`) is checked against nothing real.",
+  "proposal": "Extend `balloon_deserializes` to assert every field. Add `submission_deserializes` and `judgement_deserializes` with captured DOMjudge payloads (extra fields included, like the existing ones), covering `judgement_type_id: null` and `\"AC\"`. Pure core tests, no new dependencies.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/core/tests/domjudge.rs"
+  ],
+  "severity": "P3",
+  "confidence": 0.65,
+  "src": "TestsCore.4"
+ },
+ {
+  "title": "Scan code format is spread over three places with no round-trip test",
+  "files": [
+   "crates/core/src/scan.rs:13-27",
+   "crates/core/src/print_job.rs:18-21",
+   "crates/app/src/components/scan_box.rs:279",
+   "templates/balloon.typ:153"
+  ],
+  "lens": "tests",
+  "principle": "single source of truth for a rule; contract test",
+  "smell": "Shotgun surgery (implicit format contract)",
+  "evidence": "// print_job.rs\npub fn code(id: u32) -> String { format!(\"P{id}\") }\n// scan.rs: 'B' => Code::Balloon(id), 'P' => Code::PrintJob(id)\n// balloon.typ:153:  #code128(\"B\" + ticket-id)\n// scan_box.rs messages hardcode \"B{id}\" and \"P{id}\"",
+  "cost": "The `P` prefix is produced by `print_job::code` and consumed by `scan::parse`. The `B` prefix is produced only in a user-editable Typst template and consumed by `scan::parse`; core has no `balloon` code function. A change to the prefix or format in one place leaves the others silently out of step, and no test ties them together: tests/scan.rs checks parse on literals, tests/print_job.rs checks code on a literal. Boundary cases are also missing: leading zeros (`B007` accepted as 7), `u32::MAX` accepted and `u32::MAX + 1` rejected (the test only tries an 11-digit number).",
+  "proposal": "Add a core test `parse(&code(id)) == Some(Code::PrintJob(id))` for a few ids including u32::MAX, and tests for `B007` and the u32 boundary. If H9 moves lookup into core, give `scan` a `Code::to_string`/`Display` so the messages and PrintJob::code use one formatter. The template's `B` prefix stays documented in the doc comment (the template is an operator input, so core cannot own it).",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/core/tests/scan.rs",
+   "crates/core/tests/print_job.rs"
+  ],
+  "severity": "P3",
+  "confidence": 0.6,
+  "src": "TestsCore.5"
+ },
+ {
+  "title": "Docs name print jobs as a refresh trigger; they publish directly instead, and settings saves are missing from the list",
+  "files": [
+   "AGENTS.md:29-29",
+   "crates/backend/src/tracker.rs:17-19",
+   "crates/backend/src/print_jobs.rs:84-119",
+   "crates/backend/src/tracker.rs:159-172"
+  ],
+  "lens": "docs",
+  "principle": "docs-match-code",
+  "smell": "Comments (stale comment)",
+  "evidence": "tracker.rs:17: `/// How often to refresh without a trigger. Only a safety net: the triggers\\n/// (event feed, deliveries, print jobs) are the fast path.`\nAGENTS.md:29: `tracker.rs refreshes from DOMjudge (every 5 s, or on a trigger from event_feed.rs, deliveries and print jobs)`\nprint_jobs.rs:93: `tracker.publish_print_jobs().await;` (register, set_enabled and set_delivered never call trigger_refresh)\nactual trigger_refresh callers: event_feed.rs:34, tracker.rs set_delivered and start_new_contest, api.rs set_domjudge_connection and set_group_filters",
+  "cost": "A contributor reading these lines believes a print job causes a DOMjudge refresh. It does not. It re-reads only SQLite and publishes the print job list. Anyone changing the print-job path, or debugging why the balloon list lags after a webhook call, starts from a wrong model. The real triggers (saving the connection, saving group filters, new contest) are not listed.",
+  "proposal": "Edit the two comments. They should read: triggers are the event feed, deliveries, saving the connection or group filters, and starting a new contest. Print jobs publish their own list through `publish_print_jobs` and do not refresh. Docs only.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [],
+  "severity": "P3",
+  "confidence": 0.9,
+  "src": "Docs.0"
+ },
+ {
+  "title": "`to_print` doc promises \"at most one per problem\"; the code has no per-problem limit, and the other statements of the auto-print rule are incomplete",
+  "files": [
+   "crates/backend/src/printing.rs:192-217",
+   "crates/backend/src/printing.rs:196-199",
+   "README.md:69-69"
+  ],
+  "lens": "docs",
+  "principle": "docs-match-code",
+  "smell": "Comments (misleading comment); duplicated rule statement",
+  "evidence": "/// ... or are that first solve, however\\n/// long ago: judging that takes long is how a hold comes about ... At most one per problem.\npub fn to_print(...) {\n  ... .filter(|b| !b.done && new.contains(&b.id)\n      && (held.contains(&b.id) || b.first_solve || b.submitted_within(now, AUTO_PRINT_WINDOW)))\n  .map(|b| b.id).collect() }\n// print_new_balloons doc: `queues every balloon Bode hasn't seen yet and that was submitted recently`\n// README:69: `Older ones ... wait for Print on their card.`",
+  "cost": "The \"at most one per problem\" sentence follows the whole-rule description, so it reads as a guarantee of the function. Nothing enforces it. When a hold ends, every held balloon of the problem passes the `held` clause and prints, which is the intended behaviour. The sentence only fits the first-solve clause, as the commit message of bd35152 shows (\"The first solve now prints too, at most one ticket per problem\"). The rule is also stated in three places that disagree: `to_print` has three clauses, `print_new_balloons` and README list only the recency clause, and docs/behaviour.md lists all three. A reader of README or `print_new_balloons` expects a late first solve to wait for Print, but it prints.",
+  "proposal": "Move \"at most one per problem\" into the first-solve clause: \"(the first-solve clause adds at most one balloon per problem)\". Have `print_new_balloons` say \"the balloons `to_print` picks\" instead of a partial rule. Add \"a held balloon or the first solve prints however old\" to the README sentence, with a link to behaviour.md#tickets. Docs and comments only.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/backend/tests/auto_print.rs",
+   "crates/backend/tests/tracker.rs"
+  ],
+  "severity": "P3",
+  "confidence": 0.7,
+  "src": "Docs.1"
+ },
+ {
+  "title": "\"New contest\" is described as clearing tickets and print jobs; it also clears first solves and the in-memory held set, and the operator docs never describe the button",
+  "files": [
+   "crates/backend/src/tracker.rs:101-111",
+   "crates/app/src/api.rs:186-190",
+   "crates/app/src/views/settings.rs:307-337",
+   "crates/backend/src/store.rs:189-201",
+   "docs/behaviour.md:38-38"
+  ],
+  "lens": "docs",
+  "principle": "docs-match-code",
+  "smell": "Comments (incomplete comment); documentation gap",
+  "evidence": "tracker.rs:101: `/// Forgets every ticket and print job, for a new contest on a DOMjudge that reuses balloon ids.`\napi.rs: `/// Empties the ticket and print job records, for a new contest.`\nsettings.rs: `/// Forgets tickets and print jobs. Asks twice, because it can't be undone.`\nstore.rs clear_contest (accurate): `/// Deletes every ticket, print job and first solve.` -> `DELETE FROM first_solves; DELETE FROM tickets; DELETE FROM print_jobs`\ntracker.rs: `self.held.lock().unwrap().clear();`",
+  "cost": "`Store::clear_contest` documents the full rule: three tables plus the held set. Three callers' docs repeat a smaller rule. Stored first solves decide the \"first solve\" flag on tickets. Someone adding another table, such as a cached map or a new record, has three comments to update and no operator doc to check against. docs/behaviour.md mentions \"new contest\" only in passing in the first-solve section. The button's effect (balloons seen so far, print jobs, first solves, held set) is not described in plain operator terms anywhere except the UI copy, which also omits first solves.",
+  "proposal": "Make the three doc comments say \"tickets, print jobs and first solves (and what was held)\", or point at `Store::clear_contest`. Add a short \"New contest\" paragraph to docs/behaviour.md listing everything it forgets. Changing the UI copy is user-visible text, so leave that to the maintainer.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/backend/tests/store.rs",
+   "crates/backend/tests/tracker.rs"
+  ],
+  "severity": "P3",
+  "confidence": 0.75,
+  "src": "Docs.2"
+ },
+ {
+  "title": "AGENTS.md module map and `server.rs` header disagree with the code: `first_solve.rs` \"decides holds\", no `clock.rs`, event feed missing from the module doc",
+  "files": [
+   "AGENTS.md:29-36",
+   "crates/backend/src/first_solve.rs:1-1",
+   "crates/backend/src/tracker.rs:252-318",
+   "crates/app/src/server.rs:1-2",
+   "crates/backend/src/clock.rs:1-6"
+  ],
+  "lens": "docs",
+  "principle": "docs-match-code",
+  "smell": "Comments (stale/incomplete comment)",
+  "evidence": "AGENTS.md:30: `first_solve.rs decides holds.`\nfirst_solve.rs returns only `FirstSolve::{Team, Waiting}` per problem. The hold is applied in tracker.rs `settle_first_solves`: `balloons.retain(|b| { let hold = !b.done && waiting.contains(&b.problem_id) && !excluded.contains(...); if hold { held.push(...) } !hold })`\nserver.rs:1: `//! Server entry point: starts the tracker and the print queue, then serves the app.` (start() also spawns event_feed::follow; AGENTS.md:36 says so)\nAGENTS.md backend list names no `clock.rs`, which formats every stored and printed time.",
+  "cost": "A reader sent to `first_solve.rs` to change the hold rule finds only the standing computation. The hold decision (not done, problem waiting, team counts) is inside the ~60-line `settle_first_solves`. This is the H2 area, and the map should be right before that refactor. `clock.rs` is where the time zone behaviour (TZ) in README and development.md comes from, and the architecture list does not name it. Neither `server.rs` header nor AGENTS.md carries the whole startup list.",
+  "proposal": "Reword AGENTS.md:30 to \"`first_solve.rs` computes each problem's first solve or `Waiting`; `tracker.rs` turns that into holds\". Add `clock.rs` (local time for stored and printed timestamps) to the backend list. Add \"the event feed\" to the `server.rs` module doc. If the H2 refactor moves the hold decision, update the bullet then.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "none",
+  "tests_covering": [
+   "crates/backend/tests/first_solve.rs",
+   "crates/backend/tests/tracker.rs"
+  ],
+  "severity": "P3",
+  "confidence": 0.7,
+  "src": "Docs.3"
+ },
+ {
+  "title": "Migration and store comments say a ticket row means \"seen while automatic printing was on\"; hidden balloons are marked seen on every refresh regardless",
+  "files": [
+   "crates/backend/migrations/20261201220000_printing.sql:9-17",
+   "crates/backend/src/tracker.rs:332-343",
+   "crates/backend/src/store.rs:211-215"
+  ],
+  "lens": "docs",
+  "principle": "docs-match-code",
+  "smell": "Comments (stale comment)",
+  "evidence": "migration: `-- A row per balloon Bode has seen while automatic printing was on, or has printed. Automatic printing only prints balloons without a row.`\ntracker.rs fetch (runs on every refresh, no auto_print check): `// Hidden balloons count as seen, so automatic printing skips them after their group is shown again.\\n ... store.mark_seen(&hidden)`\nstore.rs mark_seen: `/// Gives these balloons a row, and returns the ones that had none.`",
+  "cost": "The `tickets` table is the one record of \"seen\", and its schema comment gives a narrower rule than the code applies. A contributor trusting it would think a row appears only through the auto-print path and `set_printer_settings`. Hidden balloons also get a row with auto-print off. The correct rule (seen = auto-printer decided, hidden, or already shown when auto-print was switched on) is spread over three sites: `print_new_balloons`, `fetch` and `set_printer_settings`.",
+  "proposal": "State the full rule once, in `Store::mark_seen`'s doc, listing the three callers. The migration comment is applied-migration text, and sqlx checksums the file, so edit nothing there. Leave the migration comment as is and log it as a known stale comment.",
+  "behaviour_preserving": true,
+  "crosses_boundary": "applied migrations are never edited (sqlx checksum); fix only the store.rs doc",
+  "tests_covering": [
+   "crates/backend/tests/store.rs",
+   "crates/backend/tests/tracker.rs",
+   "crates/backend/tests/auto_print.rs"
+  ],
+  "severity": "P3",
+  "confidence": 0.6,
+  "src": "Docs.4"
+ }
+]
