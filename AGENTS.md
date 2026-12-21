@@ -6,7 +6,7 @@ Bode (Dutch for *messenger*) is a Rust/Dioxus fullstack web app that replaces DO
 - Toolchain: stable Rust plus `wasm32-unknown-unknown` (`rust-toolchain.toml`). Dev shell: `nix develop` or `direnv allow`. It provides `just`, `typst`, `sqlx-cli`, `sqlite3` and builds `target/schema.db`.
 - Install dx with Cargo, at the exact dioxus version in `Cargo.lock` (now 0.7.10): `cargo install dioxus-cli --version 0.7.10 --locked`. nixpkgs' dx pins a mismatched wasm-bindgen.
 - `DATABASE_URL` must name a SQLite DB with every migration applied: sqlx checks queries at compile time. `.envrc` loads `.env` first and the flake second, so the flake's `target/schema.db` wins over any `DATABASE_URL` in `.env`. Keep `DATABASE_URL` out of `.env`.
-- Runtime env: `IP`, `PORT`, `STATE_DB` (see `.env.example`). Everything else is set in the web UI and stored in SQLite.
+- Runtime env: `IP`, `PORT`, `STATE_DB`, and the required `ADMIN_PASSWORD` and `RUNNER_PASSWORD` (see `.env.example`). Everything else is set in the web UI and stored in SQLite.
 
 ## Commands
 ```sh
@@ -33,9 +33,10 @@ just --list                                                 # local DOMjudge, fa
   - `print_jobs.rs`, `maps.rs`, `domjudge.rs` (HTTP client), `csrf.rs`.
 - `crates/app` (`bode`): Dioxus 0.7 fullstack.
   - `main.rs` holds the `Route` enum (`/` Balloons, `/settings` Settings). With the `server` feature, `main` calls `server::run`.
-  - `server.rs` starts Store, Tracker, Printing and the event feed once, then builds the axum router with the CSRF middleware.
+  - `server.rs` starts Store, Tracker, Printing and the event feed once, then builds the axum router with the CSRF and login middleware.
   - `api.rs` holds all server functions: the UI's only way to the backend.
   - `webhook.rs` serves `POST /api/print-jobs`, a plain axum route.
+  - `login.rs` serves `/login` and `/logout`. Sessions are tower-sessions in SQLite (its own `tower_sessions` table, created outside `migrations/`). `bode_backend::auth::required_role` maps a path to the role it needs: a new server function path under `/api/` needs a line there if it isn't runner-level.
   - `live.rs` streams snapshots to the page. `views/` holds the pages, `components/` the widgets, `prefs.rs` the theme.
 - `templates/`: `balloon.typ` (default ticket), vendored `tiaoma/` (barcodes) and `fonts/` (Liberation Sans). All are embedded via `include_str!`/`include_bytes!` in `crates/backend/src/ticket.rs`.
 - `dev/`: Docker Compose for a local DOMjudge, printer-mock and cuproxy (driven by `justfile`).

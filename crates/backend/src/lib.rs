@@ -1,6 +1,7 @@
 //! Server-only parts of Bode: the DOMjudge client, the SQLite store and the
 //! tracker that combines them into snapshots.
 
+pub mod auth;
 pub mod clock;
 pub mod csrf;
 pub mod domjudge;
