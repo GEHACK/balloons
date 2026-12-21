@@ -28,22 +28,27 @@ fn complete_connection_is_valid() {
 #[test]
 fn empty_field_is_named() {
     let cases = [
-        (connection("", "admin", "demo"), "URL"),
-        (connection("http://dj", " ", "demo"), "username"),
-        (connection("http://dj", "admin", ""), "contest id"),
+        (connection("", "admin", "demo"), "The URL is empty."),
+        (
+            connection("http://dj", " ", "demo"),
+            "The username is empty.",
+        ),
+        (
+            connection("http://dj", "admin", ""),
+            "The contest id is empty.",
+        ),
     ];
-    for (conn, field) in cases {
-        let err = conn.validate().unwrap_err();
-        assert!(err.contains(field), "{err:?} should name the {field}");
+    for (conn, message) in cases {
+        assert_eq!(conn.validate(), Err(message.to_string()));
     }
 }
 
 #[test]
 fn url_needs_http_scheme() {
-    let err = connection("judge.example.com", "admin", "demo")
-        .validate()
-        .unwrap_err();
-    assert!(err.contains("http://"), "unexpected error: {err}");
+    assert_eq!(
+        connection("judge.example.com", "admin", "demo").validate(),
+        Err("The URL must start with http:// or https://.".to_string())
+    );
 }
 
 fn printer(address: &str, width_dots: u16, auto_print: bool) -> PrinterSettings {
@@ -71,15 +76,30 @@ fn printer_address_gets_the_default_port() {
 #[test]
 fn printer_without_address_is_fine_until_auto_print() {
     assert_eq!(printer("", 576, false).validate(), Ok(()));
-    assert!(printer("", 576, true).validate().is_err());
+    assert_eq!(
+        printer("", 576, true).validate(),
+        Err("Set the printer address before turning on automatic printing.".to_string())
+    );
 }
 
 #[test]
 fn printer_rejects_bad_port_and_width() {
-    assert!(printer("host:abc", 576, false).validate().is_err());
-    assert!(printer(":9100", 576, false).validate().is_err());
-    assert!(printer("host", 500, false).validate().is_err());
-    assert!(printer("host", 2048, false).validate().is_err());
+    let bad_address = |address: &str| {
+        Err(format!(
+            "The printer address \"{address}\" must be host or host:port."
+        ))
+    };
+    let bad_width = Err("The paper width must be a multiple of 8 dots, at most 1024.".to_string());
+    assert_eq!(
+        printer("host:abc", 576, false).validate(),
+        bad_address("host:abc")
+    );
+    assert_eq!(
+        printer(":9100", 576, false).validate(),
+        bad_address(":9100")
+    );
+    assert_eq!(printer("host", 500, false).validate(), bad_width);
+    assert_eq!(printer("host", 2048, false).validate(), bad_width);
     assert_eq!(printer("host", 384, false).validate(), Ok(()));
 }
 

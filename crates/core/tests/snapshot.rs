@@ -47,7 +47,10 @@ fn error(message: &str) -> Snapshot {
 #[test]
 fn ok_replaces_everything() {
     let mut current = ok(vec![balloon(1)], false);
-    let new = ok(vec![balloon(1), balloon(2)], true);
+    let new = Snapshot {
+        held_problems: vec!["B".to_string()],
+        ..ok(vec![balloon(1), balloon(2)], true)
+    };
 
     assert!(current.merge(new.clone()));
     assert_eq!(current, new);
@@ -63,10 +66,14 @@ fn same_snapshot_is_no_change() {
 
 #[test]
 fn error_keeps_balloons_and_frozen() {
-    let mut current = ok(vec![balloon(1)], true);
+    let mut current = Snapshot {
+        held_problems: vec!["B".to_string()],
+        ..ok(vec![balloon(1)], true)
+    };
 
     assert!(current.merge(error("connection refused")));
     assert_eq!(current.balloons, vec![balloon(1)]);
+    assert_eq!(current.held_problems, vec!["B".to_string()]);
     assert!(current.frozen);
     assert_eq!(
         current.status,
