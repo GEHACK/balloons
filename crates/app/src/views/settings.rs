@@ -110,16 +110,19 @@ fn DomjudgeForm(current: Option<DomjudgeConnection>, mut connection_saved: Signa
 
     let save = move |event: FormEvent| async move {
         event.prevent_default();
-        let connection = DomjudgeConnection {
+        let connection = match (DomjudgeConnection {
             base_url: base_url(),
             user: user(),
             contest_id: contest_id(),
-        }
-        .normalized();
-        if let Err(problem) = connection.validate() {
-            toasts.error(problem);
-            return;
-        }
+        })
+        .parse()
+        {
+            Ok(connection) => connection,
+            Err(problem) => {
+                toasts.error(problem);
+                return;
+            }
+        };
         saving.set(true);
         let new_password = Some(password()).filter(|p| !p.is_empty());
         match api::set_domjudge_connection(connection, new_password).await {
@@ -206,16 +209,19 @@ fn PrinterForm(current: PrinterSettings) -> Element {
 
     let save = move |event: FormEvent| async move {
         event.prevent_default();
-        let settings = PrinterSettings {
+        let settings = match (PrinterSettings {
             address: address(),
             width_dots: width_dots(),
             auto_print: auto_print(),
-        }
-        .normalized();
-        if let Err(problem) = settings.validate() {
-            toasts.error(problem);
-            return;
-        }
+        })
+        .parse()
+        {
+            Ok(settings) => settings,
+            Err(problem) => {
+                toasts.error(problem);
+                return;
+            }
+        };
         saving.set(true);
         match api::set_printer_settings(settings).await {
             Ok(()) => toasts.info("Printer settings saved."),
@@ -449,11 +455,13 @@ fn MapForm(enabled: bool, url: MapUrl) -> Element {
 
     let save = move |event: FormEvent| async move {
         event.prevent_default();
-        let map = MapUrl(url()).normalized();
-        if let Err(problem) = map.validate() {
-            toasts.error(problem);
-            return;
-        }
+        let map = match MapUrl(url()).parse() {
+            Ok(map) => map,
+            Err(problem) => {
+                toasts.error(problem);
+                return;
+            }
+        };
         saving.set(true);
         match api::set_map_settings(enabled(), map).await {
             Ok(()) => toasts.info("Map setting saved."),

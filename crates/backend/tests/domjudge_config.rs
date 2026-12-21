@@ -30,7 +30,7 @@ fn new_password_replaces_the_current_one() {
     let config =
         Config::from_settings(connection(), Some("new".to_string()), Some(&current())).unwrap();
     assert_eq!(config.password, "new");
-    assert_eq!(config.connection(), connection().normalized());
+    assert_eq!(config.connection(), connection().parse().unwrap());
 }
 
 #[test]

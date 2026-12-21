@@ -37,28 +37,27 @@ fn missing_location_is_empty() {
 #[test]
 fn empty_means_no_maps() {
     assert_eq!(MapUrl::default().for_team("41", None), None);
-    assert_eq!(url("  ").normalized(), MapUrl::default());
+    assert_eq!(url("  ").parse(), Ok(MapUrl::default()));
     assert_eq!(
-        url("  https://maps.example/{team_id}.png \n").normalized(),
-        url("https://maps.example/{team_id}.png")
+        url("  https://maps.example/{team_id}.png \n").parse(),
+        Ok(url("https://maps.example/{team_id}.png"))
     );
-    assert_eq!(MapUrl::default().validate(), Ok(()));
 }
 
 #[test]
 fn validates() {
-    assert_eq!(url("https://maps.example/{team_id}.png").validate(), Ok(()));
-    assert_eq!(url("http://maps.example/static.png").validate(), Ok(()));
+    assert!(url("https://maps.example/{team_id}.png").parse().is_ok());
+    assert!(url("http://maps.example/static.png").parse().is_ok());
     assert_eq!(
-        url("maps.example/{team_id}").validate(),
+        url("maps.example/{team_id}").parse(),
         Err("The map URL must start with http:// or https://.".to_string())
     );
     assert_eq!(
-        url("https://maps.example/{team}").validate(),
+        url("https://maps.example/{team}").parse(),
         Err("The map URL has {team}; it can only hold {team_id} and {location}.".to_string())
     );
     assert_eq!(
-        url("https://maps.example/{team_id").validate(),
+        url("https://maps.example/{team_id").parse(),
         Err("The map URL has {team_id; it can only hold {team_id} and {location}.".to_string())
     );
 }

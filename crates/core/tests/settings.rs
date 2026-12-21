@@ -9,19 +9,20 @@ fn connection(base_url: &str, user: &str, contest_id: &str) -> DomjudgeConnectio
 }
 
 #[test]
-fn normalized_trims_fields_and_trailing_slash() {
-    let out = connection(" https://judge.example.com/ ", " balloon ", " demo ").normalized();
+fn parse_trims_fields_and_trailing_slash() {
+    let out = connection(" https://judge.example.com/ ", " balloon ", " demo ").parse();
     assert_eq!(
         out,
-        connection("https://judge.example.com", "balloon", "demo")
+        Ok(connection("https://judge.example.com", "balloon", "demo"))
     );
 }
 
 #[test]
 fn complete_connection_is_valid() {
-    assert_eq!(
-        connection("http://localhost:12345", "admin", "demo").validate(),
-        Ok(())
+    assert!(
+        connection("http://localhost:12345", "admin", "demo")
+            .parse()
+            .is_ok()
     );
 }
 
@@ -39,14 +40,14 @@ fn empty_field_is_named() {
         ),
     ];
     for (conn, message) in cases {
-        assert_eq!(conn.validate(), Err(message.to_string()));
+        assert_eq!(conn.parse(), Err(message.to_string()));
     }
 }
 
 #[test]
 fn url_needs_http_scheme() {
     assert_eq!(
-        connection("judge.example.com", "admin", "demo").validate(),
+        connection("judge.example.com", "admin", "demo").parse(),
         Err("The URL must start with http:// or https://.".to_string())
     );
 }
@@ -61,8 +62,7 @@ fn printer(address: &str, width_dots: u16, auto_print: bool) -> PrinterSettings 
 
 #[test]
 fn printer_address_gets_the_default_port() {
-    let settings = printer(" printer.local ", 576, true).normalized();
-    assert_eq!(settings.validate(), Ok(()));
+    let settings = printer(" printer.local ", 576, true).parse().unwrap();
     assert_eq!(
         settings.host_port(),
         Ok(("printer.local".to_string(), 9100))
@@ -75,11 +75,13 @@ fn printer_address_gets_the_default_port() {
 
 #[test]
 fn printer_without_address_is_fine_until_auto_print() {
-    assert_eq!(printer("", 576, false).validate(), Ok(()));
-    assert_eq!(
-        printer("", 576, true).validate(),
-        Err("Set the printer address before turning on automatic printing.".to_string())
-    );
+    assert!(printer("", 576, false).parse().is_ok());
+    for address in ["", "  "] {
+        assert_eq!(
+            printer(address, 576, true).parse(),
+            Err("Set the printer address before turning on automatic printing.".to_string())
+        );
+    }
 }
 
 #[test]
@@ -91,16 +93,13 @@ fn printer_rejects_bad_port_and_width() {
     };
     let bad_width = Err("The paper width must be a multiple of 8 dots, at most 1024.".to_string());
     assert_eq!(
-        printer("host:abc", 576, false).validate(),
+        printer("host:abc", 576, false).parse(),
         bad_address("host:abc")
     );
-    assert_eq!(
-        printer(":9100", 576, false).validate(),
-        bad_address(":9100")
-    );
-    assert_eq!(printer("host", 500, false).validate(), bad_width);
-    assert_eq!(printer("host", 2048, false).validate(), bad_width);
-    assert_eq!(printer("host", 384, false).validate(), Ok(()));
+    assert_eq!(printer(":9100", 576, false).parse(), bad_address(":9100"));
+    assert_eq!(printer("host", 500, false).parse(), bad_width);
+    assert_eq!(printer("host", 2048, false).parse(), bad_width);
+    assert!(printer("host", 384, false).parse().is_ok());
 }
 
 #[test]

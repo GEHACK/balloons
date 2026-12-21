@@ -120,8 +120,7 @@ pub async fn printer_settings() -> Result<PrinterSettings, ServerFnError> {
 /// there: only new ones.
 #[post("/api/settings/printer", store: Extension<Store>, tracker: Extension<Arc<Tracker>>)]
 pub async fn set_printer_settings(settings: PrinterSettings) -> Result<(), ServerFnError> {
-    let settings = settings.normalized();
-    settings.validate().map_err(ServerFnError::new)?;
+    let settings = settings.parse().map_err(ServerFnError::new)?;
     let ids: Vec<u32> = tracker.snapshot().balloons.iter().map(|b| b.id).collect();
     store
         .set_printer_settings(&settings, &ids)
@@ -137,8 +136,7 @@ pub async fn map_settings() -> Result<(bool, MapUrl), ServerFnError> {
 
 #[post("/api/settings/map", store: Extension<Store>)]
 pub async fn set_map_settings(enabled: bool, url: MapUrl) -> Result<(), ServerFnError> {
-    let url = url.normalized();
-    url.validate().map_err(ServerFnError::new)?;
+    let url = url.parse().map_err(ServerFnError::new)?;
     store
         .set_map_settings(enabled, &url)
         .await
