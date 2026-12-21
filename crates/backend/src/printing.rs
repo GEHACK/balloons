@@ -42,6 +42,9 @@ pub struct Printing {
     renderer: Arc<Renderer>,
     maps: Maps,
     queue: mpsc::UnboundedSender<u32>,
+    /// The printer takes one connection at a time: queued tickets and test
+    /// prints wait for their turn.
+    printer: tokio::sync::Mutex<()>,
 }
 
 impl Printing {
@@ -54,6 +57,7 @@ impl Printing {
             renderer: Arc::new(Renderer::new()),
             maps: Maps::new(),
             queue,
+            printer: tokio::sync::Mutex::new(()),
         };
         (printing, receiver)
     }
@@ -195,8 +199,7 @@ impl Printing {
     }
 
     /// Prints the sample ticket with `template` once, straight away rather
-    /// than through the queue.
-    // shortcut: bypasses the queue, so it can race a ticket being printed; route it through the queue if printers garble concurrent jobs.
+    /// than through the queue, as soon as the printer is free.
     pub async fn test_print(&self, template: String) -> anyhow::Result<()> {
         let png = self.check_template(template).await?;
         let settings = self
@@ -213,6 +216,7 @@ impl Printing {
         png: &Arc<Vec<u8>>,
     ) -> anyhow::Result<()> {
         let (settings, png) = (settings.clone(), png.clone());
+        let _turn = self.printer.lock().await;
         tokio::task::spawn_blocking(move || print_png(&settings, &png)).await?
     }
 
