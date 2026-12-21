@@ -19,6 +19,13 @@ fn current() -> Config {
 }
 
 #[test]
+fn debug_output_hides_the_password() {
+    let shown = format!("{:?}", current());
+    assert!(shown.contains("***"));
+    assert!(!shown.contains("old secret"));
+}
+
+#[test]
 fn new_password_replaces_the_current_one() {
     let config =
         Config::from_settings(connection(), Some("new".to_string()), Some(&current())).unwrap();

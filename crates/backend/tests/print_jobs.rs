@@ -62,6 +62,16 @@ fn takes_numbers_as_text() {
     assert_eq!(Submission::parse(body, None), submission(Some("42"), None));
 }
 
+#[test]
+fn takes_booleans_as_text() {
+    let body = br#"{"name":true}"#;
+
+    assert_eq!(
+        Submission::parse(body, None),
+        submission(Some("true"), None)
+    );
+}
+
 #[tokio::test]
 async fn register_publishes_the_job() {
     let (store, _dir) = fresh_store().await;
