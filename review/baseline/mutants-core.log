@@ -1,6 +1,0 @@
-Found 83 mutants to test
-ok       Unmutated baseline in 3s build + 1s test
- INFO Auto-set test timeout to 20s
-MISSED   crates/core/src/map.rs:16:9: replace MapUrl::normalized -> Self with Default::default() in 0s build + 1s test
-TIMEOUT  crates/core/src/map.rs:43:32: replace + with - in MapUrl::validate in 0s build + 20s test
-83 mutants tested in 2m: 1 missed, 72 caught, 9 unviable, 1 timeouts

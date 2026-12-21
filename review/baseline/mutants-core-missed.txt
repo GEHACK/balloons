@@ -1,1 +1,0 @@
-crates/core/src/map.rs:16:9: replace MapUrl::normalized -> Self with Default::default()

@@ -1,6 +1,0 @@
-task:
-  structured: true          # agents with `output:` return schema-checked JSON
-  isolation:
-    enabled: true           # allows `isolated: true` per task item
-    merge: branch           # commits to omp/task/<id>, cherry-picked back
-    apply: false            # keep changes for review; apply after the verifier passes

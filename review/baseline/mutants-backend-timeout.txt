@@ -1,4 +1,0 @@
-crates/backend/src/ticket.rs:84:51: replace / with % in TicketData::inputs
-crates/backend/src/ticket.rs:84:51: replace / with * in TicketData::inputs
-crates/backend/src/ticket.rs:218:28: replace / with % in render_as_is
-crates/backend/src/ticket.rs:218:28: replace / with * in render_as_is
