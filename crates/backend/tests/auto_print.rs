@@ -3,62 +3,28 @@
 
 mod common;
 
-use bode_backend::{domjudge::Config, printing::Printing, store::Store, tracker::Tracker};
+use bode_backend::{printing::Printing, store::Store, tracker::Tracker};
 use bode_core::{balloon::Ticket, settings::PrinterSettings};
-use common::fresh_store;
+use common::{FakeBalloon, FakeDomjudge, config, fresh_store};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 use tempfile::TempDir;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
 use tokio::time::{sleep, timeout};
 
 type Received = Arc<Mutex<Vec<Vec<u8>>>>;
-type Judgements = Arc<Mutex<&'static str>>;
-
-fn judgements(json: &'static str) -> Judgements {
-    Arc::new(Mutex::new(json))
-}
 
 /// A fake DOMjudge with one balloon of team `t1`, submitted `age` seconds ago.
 /// The test can change the judgements while it runs.
-async fn fake_domjudge(
-    done: bool,
-    age: u64,
-    submissions: &'static str,
-    judgements: Judgements,
-) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
-        - age;
-    tokio::spawn(async move {
-        while let Ok((mut socket, _)) = listener.accept().await {
-            let mut request = [0; 4096];
-            let n = socket.read(&mut request).await.unwrap_or(0);
-            let head = String::from_utf8_lossy(&request[..n]);
-            let path = head.split_whitespace().nth(1).unwrap_or("");
-            let body = match path.rsplit('/').next().unwrap_or("") {
-                "balloons" => format!(
-                    r##"[{{"balloonid":1,"time":"{now}.5","contestproblem":{{"id":"p","label":"A","rgb":"#ff0000"}},"team":"t1: Team","teamid":"t1","location":null,"done":{done}}}]"##
-                ),
-                "teams" => r#"[{"id":"t1","group_ids":[]}]"#.to_string(),
-                "state" => r#"{"frozen":null,"thawed":null}"#.to_string(),
-                "submissions" => submissions.to_string(),
-                "judgements" => judgements.lock().unwrap().to_string(),
-                _ => "[]".to_string(),
-            };
-            let response = format!(
-                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = socket.write_all(response.as_bytes()).await;
-        }
-    });
-    url
+async fn fake_domjudge(done: bool, age: u64, submissions: &str, judgements: &str) -> FakeDomjudge {
+    let fake = FakeDomjudge::start().await;
+    fake.balloon(FakeBalloon::new(1, "t1").age(age).done(done))
+        .team("t1", &[])
+        .submissions(submissions)
+        .judgements(judgements)
+        .default_body("[]");
+    fake
 }
 
 /// A fake printer: its address, and the bytes of every connection it got.
@@ -84,17 +50,13 @@ async fn fake_printer() -> (String, Received) {
 async fn run_bode(
     done: bool,
     age: u64,
-    submissions: &'static str,
-    judgements: Judgements,
-) -> (Store, TempDir, Arc<Tracker>, Received) {
+    submissions: &str,
+    judgements: &str,
+) -> (Store, TempDir, Arc<Tracker>, Received, FakeDomjudge) {
     let (store, dir) = fresh_store().await;
+    let fake = fake_domjudge(done, age, submissions, judgements).await;
     store
-        .set_domjudge_config(&Config {
-            base_url: fake_domjudge(done, age, submissions, judgements).await,
-            user: "balloon".to_string(),
-            password: "secret".to_string(),
-            contest_id: "demo".to_string(),
-        })
+        .set_domjudge_config(&config(fake.url()))
         .await
         .unwrap();
     let (address, received) = fake_printer().await;
@@ -110,7 +72,7 @@ async fn run_bode(
     tokio::spawn(async move { runner.run().await });
     let (printing, queue) = Printing::new(store.clone(), tracker.clone());
     tokio::spawn(Arc::new(printing).run(queue));
-    (store, dir, tracker, received)
+    (store, dir, tracker, received, fake)
 }
 
 async fn wait_for<F: Future<Output = bool>>(what: &str, mut check: impl FnMut() -> F) {
@@ -134,7 +96,7 @@ async fn refresh_a_few_times(tracker: &Tracker) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_recent_balloon_prints_once() {
-    let (store, _dir, tracker, received) = run_bode(false, 0, "[]", judgements("[]")).await;
+    let (store, _dir, tracker, received, _fake) = run_bode(false, 0, "[]", "[]").await;
 
     wait_for("the ticket to be printed", || async {
         matches!(
@@ -156,18 +118,24 @@ const T1_AFTER_T3: &str = r#"[{"id":"s0","team_id":"t3","problem_id":"p","time":
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_balloon_held_for_the_first_solve_prints_when_released_however_old() {
-    let verdicts = judgements(r#"[{"submission_id":"s1","judgement_type_id":"AC"}]"#);
     // Submitted an hour ago: far outside the five minutes of the window.
-    let (store, _dir, tracker, received) =
-        run_bode(false, 3600, T1_AFTER_T3, verdicts.clone()).await;
+    let (store, _dir, tracker, received, fake) = run_bode(
+        false,
+        3600,
+        T1_AFTER_T3,
+        r#"[{"submission_id":"s1","judgement_type_id":"AC"}]"#,
+    )
+    .await;
 
     refresh_a_few_times(&tracker).await;
     assert!(received.lock().unwrap().is_empty(), "printed while held");
     assert!(store.tickets().await.unwrap().is_empty(), "seen while held");
 
     // t3's submission is judged wrong: t1's is the first solve.
-    *verdicts.lock().unwrap() = r#"[{"submission_id":"s0","judgement_type_id":"WA"},
-        {"submission_id":"s1","judgement_type_id":"AC"}]"#;
+    fake.judgements(
+        r#"[{"submission_id":"s0","judgement_type_id":"WA"},
+        {"submission_id":"s1","judgement_type_id":"AC"}]"#,
+    );
     tracker.trigger_refresh();
     wait_for("the released balloon to be printed", || async {
         matches!(
@@ -180,7 +148,7 @@ async fn a_balloon_held_for_the_first_solve_prints_when_released_however_old() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_delivered_balloon_prints_nothing() {
-    let (store, _dir, tracker, received) = run_bode(true, 0, "[]", judgements("[]")).await;
+    let (store, _dir, tracker, received, _fake) = run_bode(true, 0, "[]", "[]").await;
 
     // Seen means the auto-printer has looked at it and decided.
     wait_for("the balloon to be seen", || async {

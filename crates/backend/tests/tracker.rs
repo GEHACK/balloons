@@ -1,30 +1,23 @@
 mod common;
 
 use bode_backend::{
-    domjudge::Config,
     store::Store,
     tracker::{Tracker, refresh},
 };
 use bode_core::{settings::GroupFilters, snapshot::DomjudgeStatus};
-use common::fresh_store;
+use common::{FakeBalloon, FakeDomjudge, config, fresh_store};
 use std::{
     collections::{HashMap, HashSet},
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::Duration,
 };
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::timeout;
 use tokio_stream::StreamExt;
 
 /// Nothing listens on port 1, so the connection is refused right away.
 async fn configure_unreachable(store: &Store) {
     store
-        .set_domjudge_config(&Config {
-            base_url: "http://127.0.0.1:1".to_string(),
-            user: "balloon".to_string(),
-            password: "secret".to_string(),
-            contest_id: "demo".to_string(),
-        })
+        .set_domjudge_config(&config("http://127.0.0.1:1"))
         .await
         .unwrap();
 }
@@ -139,61 +132,29 @@ const SOLVED: &str =
     r#"[{"id":"s1","team_id":"t1","problem_id":"p","time":"2026-12-19T10:00:00.000+01:00"}]"#;
 const SOLVED_VERDICT: &str = r#"[{"submission_id":"s1","judgement_type_id":"AC"}]"#;
 
-type Judgements = Arc<Mutex<&'static str>>;
-
-fn judgements(json: &'static str) -> Judgements {
-    Arc::new(Mutex::new(json))
+/// A fake DOMjudge with balloon 1 of team `t1` (group `part`) and balloon 2 of
+/// team `t2`, which is in group `jury`.
+async fn fake_domjudge(submissions: &str, judgements: &str) -> FakeDomjudge {
+    let fake = FakeDomjudge::start().await;
+    fake.balloon(FakeBalloon::new(1, "t1"))
+        .balloon(FakeBalloon::new(2, "t2"))
+        .team("t1", &["part"])
+        .team("t2", &["jury"])
+        .submissions(submissions)
+        .judgements(judgements);
+    fake
 }
 
-/// A fake DOMjudge answering `/balloons`, `/teams`, `/state`, `/submissions`
-/// and `/judgements`: balloon 1 of team `t1`, balloon 2 of team `t2`, which is
-/// in group `jury`. The test can change the judgements between refreshes.
-async fn fake_domjudge(submissions: &'static str, judgements: Judgements) -> String {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move {
-        while let Ok((mut socket, _)) = listener.accept().await {
-            let mut request = [0; 4096];
-            let n = socket.read(&mut request).await.unwrap_or(0);
-            let head = String::from_utf8_lossy(&request[..n]);
-            let path = head.split_whitespace().nth(1).unwrap_or("");
-            let balloon = |id: u32, team: &str| {
-                format!(
-                    r##"{{"balloonid":{id},"time":"1000.5","contestproblem":{{"id":"p","label":"A","rgb":"#ff0000"}},"team":"{team}: Team","teamid":"{team}","location":null,"done":false}}"##
-                )
-            };
-            let body = match path.rsplit('/').next().unwrap_or("") {
-                "balloons" => format!("[{},{}]", balloon(1, "t1"), balloon(2, "t2")),
-                "teams" => r#"[{"id":"t1","group_ids":["part"]},{"id":"t2","group_ids":["jury"]}]"#
-                    .to_string(),
-                "state" => r#"{"frozen":null,"thawed":null}"#.to_string(),
-                "submissions" => submissions.to_string(),
-                "judgements" => judgements.lock().unwrap().to_string(),
-                _ => "{}".to_string(),
-            };
-            let response = format!(
-                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = socket.write_all(response.as_bytes()).await;
-        }
-    });
-    url
-}
-
-/// A store connected to the fake DOMjudge, hiding group `jury`.
+/// A store connected to the fake DOMjudge, hiding group `jury`. The test can
+/// change the fake's judgements between refreshes.
 async fn fake_contest(
-    submissions: &'static str,
-    judgements: Judgements,
-) -> (Store, tempfile::TempDir) {
+    submissions: &str,
+    judgements: &str,
+) -> (Store, tempfile::TempDir, FakeDomjudge) {
     let (store, dir) = fresh_store().await;
+    let fake = fake_domjudge(submissions, judgements).await;
     store
-        .set_domjudge_config(&Config {
-            base_url: fake_domjudge(submissions, judgements).await,
-            user: "balloon".to_string(),
-            password: "secret".to_string(),
-            contest_id: "demo".to_string(),
-        })
+        .set_domjudge_config(&config(fake.url()))
         .await
         .unwrap();
     store
@@ -203,12 +164,12 @@ async fn fake_contest(
         })
         .await
         .unwrap();
-    (store, dir)
+    (store, dir, fake)
 }
 
 #[tokio::test]
 async fn refresh_hides_filtered_balloons_and_records_them_as_seen() {
-    let (store, _dir) = fake_contest(SOLVED, judgements(SOLVED_VERDICT)).await;
+    let (store, _dir, _fake) = fake_contest(SOLVED, SOLVED_VERDICT).await;
 
     let (snapshot, _) = refresh(&store).await;
 
@@ -230,7 +191,7 @@ const T1_AFTER_T3: &str = r#"[{"id":"s0","team_id":"t3","problem_id":"p","time":
 #[tokio::test]
 async fn refresh_holds_balloons_until_the_first_solve_is_certain() {
     // Team t3 submitted before t1 and isn't judged yet.
-    let (store, _dir) = fake_contest(T1_AFTER_T3, judgements(SOLVED_VERDICT)).await;
+    let (store, _dir, _fake) = fake_contest(T1_AFTER_T3, SOLVED_VERDICT).await;
 
     let (snapshot, held) = refresh(&store).await;
 
@@ -245,7 +206,7 @@ async fn refresh_holds_balloons_until_the_first_solve_is_certain() {
 
 #[tokio::test]
 async fn a_no_first_solve_team_is_never_held() {
-    let (store, _dir) = fake_contest(T1_AFTER_T3, judgements(SOLVED_VERDICT)).await;
+    let (store, _dir, _fake) = fake_contest(T1_AFTER_T3, SOLVED_VERDICT).await;
     store
         .set_group_filters(&GroupFilters {
             hidden: HashSet::from(["jury".to_string()]),
@@ -265,7 +226,7 @@ async fn a_no_first_solve_team_is_never_held() {
 #[tokio::test]
 async fn a_problem_solved_only_by_no_first_solve_teams_needs_no_submissions() {
     // Unreadable submissions would fail the refresh if they were fetched.
-    let (store, _dir) = fake_contest("not json", judgements("not json")).await;
+    let (store, _dir, _fake) = fake_contest("not json", "not json").await;
     store
         .set_group_filters(&GroupFilters {
             hidden: HashSet::from(["jury".to_string()]),
@@ -284,13 +245,14 @@ async fn a_problem_solved_only_by_no_first_solve_teams_needs_no_submissions() {
 
 #[tokio::test]
 async fn a_released_first_solve_stays_with_its_team_after_a_rejudge() {
-    let verdicts = judgements(SOLVED_VERDICT);
-    let (store, _dir) = fake_contest(T1_AFTER_T3, verdicts.clone()).await;
+    let (store, _dir, fake) = fake_contest(T1_AFTER_T3, SOLVED_VERDICT).await;
     assert_eq!(refresh(&store).await.1, [1]);
 
     // t3's submission is judged wrong: t1 is certain.
-    *verdicts.lock().unwrap() = r#"[{"submission_id":"s0","judgement_type_id":"WA"},
-        {"submission_id":"s1","judgement_type_id":"AC"}]"#;
+    fake.judgements(
+        r#"[{"submission_id":"s0","judgement_type_id":"WA"},
+        {"submission_id":"s1","judgement_type_id":"AC"}]"#,
+    );
     let (released, held) = refresh(&store).await;
     assert!(held.is_empty());
     assert!(released.held_problems.is_empty());
@@ -300,8 +262,10 @@ async fn a_released_first_solve_stays_with_its_team_after_a_rejudge() {
     assert_eq!(store.first_solves().await.unwrap(), stored);
 
     // A rejudge makes t3's submission correct, and earlier than t1's.
-    *verdicts.lock().unwrap() = r#"[{"submission_id":"s0","judgement_type_id":"AC"},
-        {"submission_id":"s1","judgement_type_id":"AC"}]"#;
+    fake.judgements(
+        r#"[{"submission_id":"s0","judgement_type_id":"AC"},
+        {"submission_id":"s1","judgement_type_id":"AC"}]"#,
+    );
     let (rejudged, held) = refresh(&store).await;
     assert!(held.is_empty());
     assert!(rejudged.balloons[0].first_solve);
