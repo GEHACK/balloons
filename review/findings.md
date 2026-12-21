@@ -1,60 +1,60 @@
 # Findings log, Bode review round 2026-12
 
-Phase 1 output (discovery), merged from 11 lens reviews (75 raw findings, raw JSON in `findings/raw.json`) into 45 findings (F-001..F-045). H12 (CI gap) was not in any lens slice: log it as deferred in phase 2. Verdicts, scores and the accepted list come in phase 2. Raw ids like `RespCore.0` are `<agent>.<index>` into raw.json.
+Phase 1 output (discovery), merged from 11 lens reviews (75 raw findings, raw JSON in `findings/raw.json`) into 45 findings (F-001..F-045). H12 (CI gap) was not in any lens slice: log it as deferred in phase 2. Phase 2 added the skeptic verdict and the proposed decision (accepted list in triage.md, awaiting your approval). Raw ids like `RespCore.0` are `<agent>.<index>` into raw.json.
 
-| id | hotspot | sev | conf | behaviour-preserving | boundary | lenses | title |
-|---|---|---|---|---|---|---|---|
-| F-001 | H4 | P2 | 0.76 | yes | none | 4 | Settings types: normalize-then-validate is a two-step every caller repeats |
-| F-002 | H2 | P2 | 0.7 | yes | none | 3 | First-solve hold/flag decision is a pure rule buried in IO (settle_first_solves) |
-| F-003 | H2 | P3 | 0.5 | yes | none | 1 | tracker.rs hosts a second module (DOMjudge sync pipeline) beside publishing |
-| F-004 | H1 | P2 | 0.62 | yes | none | 3 | First-solve invalidation rule spread over four DELETEs in store.rs |
-| F-005 | H11 | P3 | 0.7 | yes | none | 2 | 'Keep old print jobs on read error' written twice in Tracker |
-| F-006 | H11 | P2 | 0.75 | yes | none | 1 | refresh overwrites tickets/print jobs read before concurrent publishers (possible stale publish) |
-| F-007 | H6 | P2 | 0.6 | **NO** | none (H6 behaviour change needs explicit yes) | 3 | Printing: test_print bypasses the queue; printer settings re-read; retry loop hand-rolled |
-| F-008 | H7 | P2 | 0.6 | yes | none | 4 | Server functions carry settings rules that backend modules carry elsewhere (inconsistent layering) |
-| F-009 | H7 | P2 | 0.7 | yes | none | 1 | Ticket-template 'None means built-in' rule split over api, store and printing |
-| F-010 | H8 | P3 | 0.67 | yes | none | 3 | Anonymous tuples cross module and API boundaries ((bool, MapUrl), (String,String), ...) |
-| F-011 | H3 | P2 | 0.7 | yes | none (no schema change, stored text identical) | 2 | Stored/printed timestamp format owned by three places, read back by byte slice |
-| F-012 | H3 | P3 | 0.55 | yes | none | 1 | unix_now returns bare f64 and fails open; (now, window) interchangeable |
-| F-013 | H9 | P1 | 0.79 | yes | none | 4 | Scan lookup/outcome rules live in the ScanBox UI component; untestable |
-| F-014 | H9 | P3 | 0.6 | yes | none | 1 | Other pure rules stuck in app components (text colour, failed-toast diff, view kinds) |
-| F-015 | none | P3 | 0.56 | yes | none (the cuproxy contract P<id> is unchanged); none (webhoo | 4 | Barcode code format: decoder in core, encoders scattered, no round trip |
-| F-016 | none | P2 | 0.6 | yes | none | 2 | 'Which teams a group filter affects' implemented twice (core balloon, backend first_solve) |
-| F-017 | H5 | P2 | 0.71 | yes | none | 4 | Seven settings forms repeat load-match-error block and save flow in one 602-line file |
-| F-018 | none | P3 | 0.55 | yes | none | 2 | 'At least one list stays visible' invariant enforced by hand in three files |
-| F-019 | none | P3 | 0.5 | yes | dependency: serde as a direct dependency of crates/app (ask  | 1 | prefs.rs hand-rolls a JS/Rust wire format |
-| F-020 | none | P3 | 0.55 | yes | none | 1 | Snapshot: only one of three update paths lives in core |
-| F-021 | none | P3 | 0.5 | yes | none | 1 | PrintJob 'show the machine once' rule split between core and two UI sites |
-| F-022 | none | P3 | 0.35 | yes | none | 1 | server.rs knows backend start-up choreography |
-| F-023 | none | P3 | 0.5 | yes | none | 2 | Balloon/print-job delivery dispatch and 270-line Balloons component |
-| F-024 | none | P3 | 0.6 | yes | none | 1 | Toasts::push subscribes the calling effect to every toast |
-| F-025 | none | P3 | 0.7 | yes | none | 1 | Refresh interval bursts after a slow refresh (MissedTickBehavior::Burst) |
-| F-026 | none | P3 | 0.5 | yes | none | 1 | start_new_contest does not drain the print queue |
-| F-027 | H10 | P2 | 0.9 | yes | none | 1 | TEST: shared fakes in tests/common (fake DOMjudge/printer/HTTP duplicated) |
-| F-028 | H2 | P1 | 0.85 | yes | none | 2 | TEST: tracker ticket overlay, held set and start_new_contest untested |
-| F-029 | none | P1 | 0.85 | yes | none | 1 | TEST: DOMjudge-facing Tracker/Client behaviour untested (delivery, trigger_refresh, groups, frozen) |
-| F-030 | H3 | P1 | 0.9 | yes | none | 1 | TEST: auto-print window and auto_print guard only unit-tested; unix_now survives |
-| F-031 | H6 | P1 | 0.8 | yes | none | 1 | TEST: printing characterization missing (check_template, test_print, failures, no-retry) |
-| F-032 | none | P2 | 0.8 | yes | none | 1 | TEST: event_feed has no test |
-| F-033 | H3 | P2 | 0.85 | yes | none | 1 | TEST: stored time text and HH:MM never asserted (clock survivors) |
-| F-034 | none | P2 | 0.75 | yes | none (a new binary test fixture, if the golden route is chos | 1 | TEST: ticket template contract and rendered pixels untested |
-| F-035 | H2 | P2 | 0.8 | yes | none | 1 | TEST: first_solve decision edge cases untested |
-| F-036 | H11 | P2 | 0.7 | yes | none | 1 | TEST: error paths 'log and keep old' untested |
-| F-037 | none | P3 | 0.8 | yes | none | 1 | TEST: surviving-mutant triage (small real gaps vs equivalent) |
-| F-038 | H1 | P3 | 0.6 | yes | none | 1 | TEST: wording-coupled tests and 40-line omnibus store test guarding H1 |
-| F-039 | H4 | P2 | 0.85 | yes | none | 1 | TEST: core validators assert substrings, messages not pinned; MapUrl survivors |
-| F-040 | none | P3 | 0.68 | yes | none | 2 | TEST: core snapshot merge/from_domjudge state and wire-type fixtures thin |
-| F-041 | none | P3 | 0.9 | yes | none | 1 | DOCS: print jobs named as refresh trigger; real triggers omitted |
-| F-042 | none | P3 | 0.7 | yes | none | 1 | DOCS: to_print 'at most one per problem' and auto-print rule stated inconsistently |
-| F-043 | none | P3 | 0.75 | yes | none | 1 | DOCS: 'New contest' clears more than documented |
-| F-044 | none | P3 | 0.7 | yes | none | 1 | DOCS: AGENTS.md module map (first_solve 'decides holds', no clock.rs) and server.rs header |
-| F-045 | none | P3 | 0.6 | yes | applied migrations are never edited (sqlx checksum); fix onl | 1 | DOCS: 'seen' rule for tickets stated narrowly (migration comment is frozen) |
+| id | hotspot | sev | conf | behaviour-preserving | boundary | lenses | title | skeptic | decision |
+|---|---|---|---|---|---|---|---|---|---|
+| F-001 | H4 | P2 | 0.76 | yes | none | 4 | Settings types: normalize-then-validate is a two-step every caller repeats | plausible | accept |
+| F-002 | H2 | P2 | 0.7 | yes | none | 3 | First-solve hold/flag decision is a pure rule buried in IO (settle_first_solves) | refuted | reject |
+| F-003 | H2 | P3 | 0.5 | yes | none | 1 | tracker.rs hosts a second module (DOMjudge sync pipeline) beside publishing | refuted | reject |
+| F-004 | H1 | P2 | 0.62 | yes | none | 3 | First-solve invalidation rule spread over four DELETEs in store.rs | refuted | reject |
+| F-005 | H11 | P3 | 0.7 | yes | none | 2 | 'Keep old print jobs on read error' written twice in Tracker | refuted | reject |
+| F-006 | H11 | P2 | 0.75 | yes | none | 1 | refresh overwrites tickets/print jobs read before concurrent publishers (possible stale publish) | plausible | defer |
+| F-007 | H6 | P2 | 0.6 | **NO** | none (H6 behaviour change needs explicit yes) | 3 | Printing: test_print bypasses the queue; printer settings re-read; retry loop hand-rolled | plausible | defer |
+| F-008 | H7 | P2 | 0.6 | yes | none | 4 | Server functions carry settings rules that backend modules carry elsewhere (inconsistent layering) | refuted | reject |
+| F-009 | H7 | P2 | 0.7 | yes | none | 1 | Ticket-template 'None means built-in' rule split over api, store and printing | plausible | accept |
+| F-010 | H8 | P3 | 0.67 | yes | none | 3 | Anonymous tuples cross module and API boundaries ((bool, MapUrl), (String,String), ...) | plausible | accept |
+| F-011 | H3 | P2 | 0.7 | yes | none (no schema change, stored text identical) | 2 | Stored/printed timestamp format owned by three places, read back by byte slice | refuted | reject |
+| F-012 | H3 | P3 | 0.55 | yes | none | 1 | unix_now returns bare f64 and fails open; (now, window) interchangeable | refuted | reject |
+| F-013 | H9 | P1 | 0.79 | yes | none | 4 | Scan lookup/outcome rules live in the ScanBox UI component; untestable | confirmed | accept |
+| F-014 | H9 | P3 | 0.6 | yes | none | 1 | Other pure rules stuck in app components (text colour, failed-toast diff, view kinds) | plausible | accept |
+| F-015 | none | P3 | 0.56 | yes | none (the cuproxy contract P<id> is unchanged); none (webhoo | 4 | Barcode code format: decoder in core, encoders scattered, no round trip | refuted | reject |
+| F-016 | none | P2 | 0.6 | yes | none | 2 | 'Which teams a group filter affects' implemented twice (core balloon, backend first_solve) | refuted | reject |
+| F-017 | H5 | P2 | 0.71 | yes | none | 4 | Seven settings forms repeat load-match-error block and save flow in one 602-line file | plausible | accept |
+| F-018 | none | P3 | 0.55 | yes | none | 2 | 'At least one list stays visible' invariant enforced by hand in three files | refuted | reject |
+| F-019 | none | P3 | 0.5 | yes | dependency: serde as a direct dependency of crates/app (ask  | 1 | prefs.rs hand-rolls a JS/Rust wire format | refuted | reject |
+| F-020 | none | P3 | 0.55 | yes | none | 1 | Snapshot: only one of three update paths lives in core | plausible | accept |
+| F-021 | none | P3 | 0.5 | yes | none | 1 | PrintJob 'show the machine once' rule split between core and two UI sites | refuted | reject |
+| F-022 | none | P3 | 0.35 | yes | none | 1 | server.rs knows backend start-up choreography | refuted | reject |
+| F-023 | none | P3 | 0.5 | yes | none | 2 | Balloon/print-job delivery dispatch and 270-line Balloons component | refuted | reject |
+| F-024 | none | P3 | 0.6 | yes | none | 1 | Toasts::push subscribes the calling effect to every toast | confirmed | accept |
+| F-025 | none | P3 | 0.7 | yes | none | 1 | Refresh interval bursts after a slow refresh (MissedTickBehavior::Burst) | plausible | defer |
+| F-026 | none | P3 | 0.5 | yes | none | 1 | start_new_contest does not drain the print queue | refuted | defer |
+| F-027 | H10 | P2 | 0.9 | yes | none | 1 | TEST: shared fakes in tests/common (fake DOMjudge/printer/HTTP duplicated) | plausible | accept |
+| F-028 | H2 | P1 | 0.85 | yes | none | 2 | TEST: tracker ticket overlay, held set and start_new_contest untested | confirmed | accept |
+| F-029 | none | P1 | 0.85 | yes | none | 1 | TEST: DOMjudge-facing Tracker/Client behaviour untested (delivery, trigger_refresh, groups, frozen) | confirmed | accept |
+| F-030 | H3 | P1 | 0.9 | yes | none | 1 | TEST: auto-print window and auto_print guard only unit-tested; unix_now survives | confirmed | accept |
+| F-031 | H6 | P1 | 0.8 | yes | none | 1 | TEST: printing characterization missing (check_template, test_print, failures, no-retry) | confirmed | accept |
+| F-032 | none | P2 | 0.8 | yes | none | 1 | TEST: event_feed has no test | plausible | defer |
+| F-033 | H3 | P2 | 0.85 | yes | none | 1 | TEST: stored time text and HH:MM never asserted (clock survivors) | confirmed | accept |
+| F-034 | none | P2 | 0.75 | yes | none (a new binary test fixture, if the golden route is chos | 1 | TEST: ticket template contract and rendered pixels untested | confirmed | accept |
+| F-035 | H2 | P2 | 0.8 | yes | none | 1 | TEST: first_solve decision edge cases untested | confirmed | accept |
+| F-036 | H11 | P2 | 0.7 | yes | none | 1 | TEST: error paths 'log and keep old' untested | confirmed | accept |
+| F-037 | none | P3 | 0.8 | yes | none | 1 | TEST: surviving-mutant triage (small real gaps vs equivalent) | plausible | accept |
+| F-038 | H1 | P3 | 0.6 | yes | none | 1 | TEST: wording-coupled tests and 40-line omnibus store test guarding H1 | refuted | reject |
+| F-039 | H4 | P2 | 0.85 | yes | none | 1 | TEST: core validators assert substrings, messages not pinned; MapUrl survivors | confirmed | accept |
+| F-040 | none | P3 | 0.68 | yes | none | 2 | TEST: core snapshot merge/from_domjudge state and wire-type fixtures thin | plausible | accept |
+| F-041 | none | P3 | 0.9 | yes | none | 1 | DOCS: print jobs named as refresh trigger; real triggers omitted | confirmed | accept |
+| F-042 | none | P3 | 0.7 | yes | none | 1 | DOCS: to_print 'at most one per problem' and auto-print rule stated inconsistently | plausible | accept |
+| F-043 | none | P3 | 0.75 | yes | none | 1 | DOCS: 'New contest' clears more than documented | plausible | accept |
+| F-044 | none | P3 | 0.7 | yes | none | 1 | DOCS: AGENTS.md module map (first_solve 'decides holds', no clock.rs) and server.rs header | confirmed | accept |
+| F-045 | none | P3 | 0.6 | yes | applied migrations are never edited (sqlx checksum); fix onl | 1 | DOCS: 'seen' rule for tickets stated narrowly (migration comment is frozen) | plausible | accept |
 
 ## Details
 
 ### F-001 Settings types: normalize-then-validate is a two-step every caller repeats
 
-- Hotspot: H4. Severity P2, confidence 0.76. Lens members: RespCore.0, DupSrc.1, DupApp.0, Types.0. Status: **new** (verdict: pending).
+- Hotspot: H4. Severity P2, confidence 0.76. Lens members: RespCore.0, DupSrc.1, DupApp.0, Types.0. Status: **accept** (skeptic: plausible, value 3, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/app/src/api.rs:119-145, crates/app/src/api.rs:120-146, crates/app/src/api.rs:121-146, crates/app/src/api.rs:94-145, crates/app/src/views/settings.rs:112-122, crates/app/src/views/settings.rs:114-120, crates/app/src/views/settings.rs:114-121, crates/app/src/views/settings.rs:208-218, crates/app/src/views/settings.rs:210-216, crates/app/src/views/settings.rs:210-217, crates/app/src/views/settings.rs:449-456, crates/app/src/views/settings.rs:450-455, crates/app/src/views/settings.rs:450-456, crates/backend/src/domjudge.rs:28-36, crates/backend/src/domjudge.rs:28-60, crates/backend/src/domjudge.rs:29-36, crates/backend/src/domjudge.rs:33-36, crates/core/src/map.rs:14-40, crates/core/src/map.rs:14-45, crates/core/src/map.rs:15-45, crates/core/src/settings.rs:100-132, crates/core/src/settings.rs:15-44, crates/core/src/settings.rs:16-40, crates/core/src/settings.rs:16-41, crates/core/src/settings.rs:85-124, crates/core/src/settings.rs:91-113, crates/core/src/settings.rs:92-128
 - Tests covering: crates/backend/tests/domjudge_config.rs, crates/core/tests/map.rs, crates/core/tests/settings.rs
@@ -125,7 +125,7 @@ Baseline mutant survivor: `MapUrl::normalized -> Self with Default::default()` (
 
 ### F-002 First-solve hold/flag decision is a pure rule buried in IO (settle_first_solves)
 
-- Hotspot: H2. Severity P2, confidence 0.7. Lens members: RespBackend.0, RespCore.5, Concurrency.4. Status: **new** (verdict: pending).
+- Hotspot: H2. Severity P2, confidence 0.7. Lens members: RespBackend.0, RespCore.5, Concurrency.4. Status: **reject** (skeptic: refuted, value 2, risk med; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/backend/src/first_solve.rs:1-70, crates/backend/src/first_solve.rs:35-70, crates/backend/src/first_solve.rs:43-74, crates/backend/src/printing.rs:222-243, crates/backend/src/tracker.rs:222-285, crates/backend/src/tracker.rs:254-318, crates/core/src/balloon.rs:28-36
 - Tests covering: crates/backend/tests/first_solve.rs, crates/backend/tests/printing.rs, crates/backend/tests/tracker.rs, tests/auto_print.rs, tests/first_solve.rs, tests/tracker.rs (refresh, held tests ~213-309)
@@ -175,7 +175,7 @@ for b in balloons.iter_mut() { b.first_solve = settled.get(..) == Some(&b.team_i
 
 ### F-003 tracker.rs hosts a second module (DOMjudge sync pipeline) beside publishing
 
-- Hotspot: H2. Severity P3, confidence 0.5. Lens members: RespBackend.1. Status: **new** (verdict: pending).
+- Hotspot: H2. Severity P3, confidence 0.5. Lens members: RespBackend.1. Status: **reject** (skeptic: refuted, value 1, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/app/src/api.rs:105-111, crates/backend/src/tracker.rs:111-130, crates/backend/src/tracker.rs:211-363
 - Tests covering: tests/auto_print.rs, tests/tracker.rs
@@ -197,7 +197,7 @@ async fn settle_first_solves(...)
 
 ### F-004 First-solve invalidation rule spread over four DELETEs in store.rs
 
-- Hotspot: H1. Severity P2, confidence 0.62. Lens members: RespBackend.2, DupSrc.3, Concurrency.1. Status: **new** (verdict: pending).
+- Hotspot: H1. Severity P2, confidence 0.62. Lens members: RespBackend.2, DupSrc.3, Concurrency.1. Status: **reject** (skeptic: refuted, value 2, risk med; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/backend/src/store.rs:166-203, crates/backend/src/store.rs:175-203, crates/backend/src/store.rs:204-215, crates/backend/src/store.rs:206-218, crates/backend/src/store.rs:372-385, crates/backend/src/store.rs:374-390, crates/backend/src/store.rs:374-405, crates/backend/src/store.rs:44-70, crates/backend/src/store.rs:44-72
 - Tests covering: crates/backend/tests/domjudge_config.rs, crates/backend/tests/store.rs, crates/backend/tests/store.rs (a_first_solve_never_moves_and_is_forgotten_with_the_contest_or_filters, first_solves_found_before_a_save_are_not_kept, clear_contest_forgets_tickets_and_print_jobs_but_not_job_ids), crates/backend/tests/tracker.rs, tests/domjudge_config.rs, tests/store.rs (record_first_solves*, clear_contest*)
@@ -251,7 +251,7 @@ set_domjudge_config: let same_contest = self.domjudge_config().await?...      //
 
 ### F-005 'Keep old print jobs on read error' written twice in Tracker
 
-- Hotspot: H11. Severity P3, confidence 0.7. Lens members: RespBackend.3, DupSrc.5. Status: **new** (verdict: pending).
+- Hotspot: H11. Severity P3, confidence 0.7. Lens members: RespBackend.3, DupSrc.5. Status: **reject** (skeptic: refuted, value 1, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/backend/src/tracker.rs:160-173, crates/backend/src/tracker.rs:162-182, crates/backend/src/tracker.rs:85-92, crates/backend/src/tracker.rs:86-97
 - Tests covering: crates/backend/tests/print_jobs.rs, crates/backend/tests/tracker.rs, tests/print_jobs.rs, tests/tracker.rs
@@ -287,7 +287,7 @@ publish_print_jobs():  match self.print_jobs().await { Ok(jobs) => { send_if_mod
 
 ### F-006 refresh overwrites tickets/print jobs read before concurrent publishers (possible stale publish)
 
-- Hotspot: H11. Severity P2, confidence 0.75. Lens members: Concurrency.0. Status: **new** (verdict: pending).
+- Hotspot: H11. Severity P2, confidence 0.75. Lens members: Concurrency.0. Status: **defer** (skeptic: plausible, value 2, risk med; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/backend/src/print_jobs.rs:68-120, crates/backend/src/tracker.rs:154-195, crates/backend/src/tracker.rs:78-100
 - Tests covering: crates/backend/tests/print_jobs.rs, crates/backend/tests/printing.rs, crates/backend/tests/tracker.rs
@@ -313,7 +313,7 @@ tickets(): store.tickets().await.unwrap_or_else(|e| { eprintln!(..); HashMap::ne
 
 ### F-007 Printing: test_print bypasses the queue; printer settings re-read; retry loop hand-rolled
 
-- Hotspot: H6. Severity P2, confidence 0.6. Lens members: RespBackend.4, Concurrency.2, DupSrc.4. Status: **new** (verdict: pending).
+- Hotspot: H6. Severity P2, confidence 0.6. Lens members: RespBackend.4, Concurrency.2, DupSrc.4. Status: **defer** (skeptic: plausible, value 2, risk low; see triage.md).
 - Behaviour preserving: NO, needs approval. Boundary: none (H6 behaviour change needs explicit yes).
 - Files: crates/backend/src/printing.rs:155-190, crates/backend/src/printing.rs:155-193, crates/backend/src/printing.rs:168-190, crates/backend/src/printing.rs:195-222, crates/backend/src/printing.rs:196-212, crates/backend/src/printing.rs:92-130, crates/backend/src/printing.rs:92-131, crates/backend/src/printing.rs:96-132
 - Tests covering: crates/backend/tests/auto_print.rs, crates/backend/tests/printer.rs, crates/backend/tests/printing.rs, tests/auto_print.rs, tests/printer.rs, tests/printing.rs
@@ -364,7 +364,7 @@ async fn send(&self, settings: &bode_core::settings::PrinterSettings, png: &Arc<
 
 ### F-008 Server functions carry settings rules that backend modules carry elsewhere (inconsistent layering)
 
-- Hotspot: H7. Severity P2, confidence 0.6. Lens members: RespApp.0, DupApp.1, RespBackend.5, RespBackend.7. Status: **new** (verdict: pending).
+- Hotspot: H7. Severity P2, confidence 0.6. Lens members: RespApp.0, DupApp.1, RespBackend.5, RespBackend.7. Status: **reject** (skeptic: refuted, value 2, risk med; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/app/src/api.rs:100-190, crates/app/src/api.rs:117-136, crates/app/src/api.rs:131-146, crates/app/src/api.rs:149-195, crates/app/src/api.rs:57-128, crates/app/src/api.rs:69-92, crates/app/src/api.rs:94-103, crates/backend/src/domjudge.rs:19-85, crates/backend/src/domjudge.rs:26-54, crates/backend/src/print_jobs.rs:100-125, crates/backend/src/printing.rs:155-181, crates/backend/src/store.rs:111-130, crates/backend/src/store.rs:3
 - Tests covering: crates/backend/tests/domjudge_config.rs, crates/backend/tests/print_jobs.rs, crates/backend/tests/store.rs, tests/domjudge_config.rs, tests/store.rs, tests/store.rs (printer settings, mark_seen), tests/ticket.rs
@@ -438,7 +438,7 @@ use crate::domjudge::Config;
 
 ### F-009 Ticket-template 'None means built-in' rule split over api, store and printing
 
-- Hotspot: H7. Severity P2, confidence 0.7. Lens members: RespApp.1. Status: **new** (verdict: pending).
+- Hotspot: H7. Severity P2, confidence 0.7. Lens members: RespApp.1. Status: **accept** (skeptic: plausible, value 2, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/app/src/api.rs:148-190, crates/backend/src/printing.rs:105-167, crates/backend/src/store.rs:89-101
 - Tests covering: crates/backend/tests/printer.rs (indirect, render only)
@@ -459,7 +459,7 @@ printing.rs print_with_retries: renderer.render(&ticket, width, template.as_dere
 
 ### F-010 Anonymous tuples cross module and API boundaries ((bool, MapUrl), (String,String), ...)
 
-- Hotspot: H8. Severity P3, confidence 0.67. Lens members: Types.3, RespBackend.6, Frontend.6. Status: **new** (verdict: pending).
+- Hotspot: H8. Severity P3, confidence 0.67. Lens members: Types.3, RespBackend.6, Frontend.6. Status: **accept** (skeptic: plausible, value 2, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/app/src/api.rs:131-146, crates/app/src/api.rs:149-157, crates/app/src/api.rs:151-176, crates/app/src/views/settings.rs:48-61, crates/app/src/views/settings.rs:55-60, crates/backend/src/printing.rs:133-147, crates/backend/src/printing.rs:134-143, crates/backend/src/store.rs:176-184, crates/backend/src/store.rs:190-217, crates/backend/src/store.rs:73-87, crates/backend/src/store.rs:73-88, crates/backend/src/tracker.rs:254-262, crates/backend/src/tracker.rs:292-298, crates/core/src/settings.rs:114-128
 - Tests covering: crates/backend/tests/maps.rs, crates/backend/tests/store.rs (maps_start_on_without_a_url_and_round_trip), crates/backend/tests/tracker.rs, crates/core/tests/map.rs, crates/core/tests/settings.rs (printer_address_gets_the_default_port), tests/maps.rs, tests/store.rs:55-72
@@ -502,7 +502,7 @@ Some(Ok((enabled, url))) => rsx! { MapForm { enabled, url } },
 
 ### F-011 Stored/printed timestamp format owned by three places, read back by byte slice
 
-- Hotspot: H3. Severity P2, confidence 0.7. Lens members: DupSrc.0, Types.1. Status: **new** (verdict: pending).
+- Hotspot: H3. Severity P2, confidence 0.7. Lens members: DupSrc.0, Types.1. Status: **reject** (skeptic: refuted, value 1, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none (no schema change, stored text identical).
 - Files: crates/backend/src/clock.rs:1-6, crates/backend/src/print_jobs.rs:84-90, crates/backend/src/print_jobs.rs:84-92, crates/backend/src/printing.rs:106-106, crates/backend/src/printing.rs:112-114, crates/backend/src/printing.rs:63-78, crates/backend/src/printing.rs:70-80, crates/backend/src/store.rs:148-152, crates/backend/src/store.rs:249-262, crates/backend/src/store.rs:294-300, crates/backend/src/store.rs:325-331, crates/backend/src/store.rs:405-411, crates/backend/src/store.rs:407-410, crates/core/src/balloon.rs:38-44, crates/core/src/print_job.rs:11-12
 - Tests covering: crates/backend/tests/auto_print.rs, crates/backend/tests/print_jobs.rs, crates/backend/tests/printing.rs, crates/backend/tests/store.rs (record_printed, add_print_job, print_jobs), crates/backend/tests/store.rs (tickets_record_prints_and_failures)
@@ -536,7 +536,7 @@ Store::record_printed(&self, id, printed_at: &str); add_print_job(.., received_a
 
 ### F-012 unix_now returns bare f64 and fails open; (now, window) interchangeable
 
-- Hotspot: H3. Severity P3, confidence 0.55. Lens members: Types.2. Status: **new** (verdict: pending).
+- Hotspot: H3. Severity P3, confidence 0.55. Lens members: Types.2. Status: **reject** (skeptic: refuted, value 1, risk med; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/backend/src/printing.rs:222-243, crates/backend/src/printing.rs:26-35, crates/core/src/balloon.rs:23-36, crates/core/src/balloon.rs:97, crates/core/src/domjudge.rs:11-12
 - Tests covering: crates/backend/tests/auto_print.rs, crates/backend/tests/printing.rs (to_print), crates/core/tests/balloon.rs (submitted_within_the_window)
@@ -555,7 +555,7 @@ Baseline survivors: `unix_now -> f64 with 0.0 / 1.0 / -1.0`.
 
 ### F-013 Scan lookup/outcome rules live in the ScanBox UI component; untestable
 
-- Hotspot: H9. Severity P1, confidence 0.79. Lens members: TestsCore.0, RespCore.2, RespApp.2, Frontend.1. Status: **new** (verdict: pending).
+- Hotspot: H9. Severity P1, confidence 0.79. Lens members: TestsCore.0, RespCore.2, RespApp.2, Frontend.1. Status: **accept** (skeptic: confirmed, value 4, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/app/src/components/scan_box.rs:136-200, crates/app/src/components/scan_box.rs:244-281, crates/app/src/components/scan_box.rs:259-300, crates/app/src/components/scan_box.rs:261-305, crates/app/src/components/scan_box.rs:54-105, crates/app/src/components/scan_box.rs:55-90, crates/app/src/components/scan_box.rs:56-85, crates/core/src/scan.rs:1-26, crates/core/src/scan.rs:1-27, crates/core/src/scan.rs:1-30, crates/core/tests/scan.rs:1-33
 - Tests covering: crates/core/tests/scan.rs (parse only)
@@ -626,7 +626,7 @@ fn in_progress(scans: &[Scan], code: Code) -> bool { ... }
 
 ### F-014 Other pure rules stuck in app components (text colour, failed-toast diff, view kinds)
 
-- Hotspot: H9. Severity P3, confidence 0.6. Lens members: TestsCore.1. Status: **new** (verdict: pending).
+- Hotspot: H9. Severity P3, confidence 0.6. Lens members: TestsCore.1. Status: **accept** (skeptic: plausible, value 2, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/app/src/api.rs:212-220, crates/app/src/components/balloon_card.rs:84-93, crates/app/src/views/balloons.rs:100-111, crates/app/src/views/balloons.rs:46-62
 - Tests covering: none
@@ -649,7 +649,7 @@ fn text_color(rgb: &str) -> &'static str {
 
 ### F-015 Barcode code format: decoder in core, encoders scattered, no round trip
 
-- Hotspot: none. Severity P3, confidence 0.56. Lens members: RespCore.3, DupSrc.6, DupApp.4, TestsCore.5. Status: **new** (verdict: pending).
+- Hotspot: none. Severity P3, confidence 0.56. Lens members: RespCore.3, DupSrc.6, DupApp.4, TestsCore.5. Status: **reject** (skeptic: refuted, value 1, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none (the cuproxy contract P<id> is unchanged); none (webhook answer text unchanged).
 - Files: crates/app/src/components/scan_box.rs:262-296, crates/app/src/components/scan_box.rs:268-298, crates/app/src/components/scan_box.rs:279, crates/backend/src/print_jobs.rs:115-119, crates/backend/src/print_jobs.rs:54-62, crates/backend/src/print_jobs.rs:96-120, crates/core/src/print_job.rs:18-21, crates/core/src/print_job.rs:18-25, crates/core/src/print_job.rs:18-26, crates/core/src/print_job.rs:18-27, crates/core/src/scan.rs:1-28, crates/core/src/scan.rs:12-30, crates/core/src/scan.rs:13-27, crates/core/src/scan.rs:5-30, templates/balloon.typ:153, templates/balloon.typ:153-153
 - Tests covering: crates/backend/tests/print_jobs.rs, crates/core/tests/print_job.rs, crates/core/tests/scan.rs
@@ -710,7 +710,7 @@ pub fn code(id: u32) -> String { format!("P{id}") }
 
 ### F-016 'Which teams a group filter affects' implemented twice (core balloon, backend first_solve)
 
-- Hotspot: none. Severity P2, confidence 0.6. Lens members: RespCore.1, DupSrc.2. Status: **new** (verdict: pending).
+- Hotspot: none. Severity P2, confidence 0.6. Lens members: RespCore.1, DupSrc.2. Status: **reject** (skeptic: refuted, value 1, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/backend/src/first_solve.rs:18-33, crates/backend/src/first_solve.rs:19-31, crates/backend/src/store.rs:14-17, crates/backend/src/store.rs:337-393, crates/backend/src/tracker.rs:325-340, crates/core/src/balloon.rs:112-114, crates/core/src/balloon.rs:46-96, crates/core/src/balloon.rs:62-110, crates/core/src/settings.rs:46-70, crates/core/src/settings.rs:46-72
 - Tests covering: crates/backend/tests/first_solve.rs, crates/backend/tests/first_solve.rs (excluded_teams_neither_hold_nor_win), crates/backend/tests/store.rs (group_filters_round_trip), crates/core/tests/balloon.rs
@@ -741,7 +741,7 @@ store.rs:362   HIDDEN => filters.hidden.insert(..), NO_FIRST_SOLVE => ..  (read)
 
 ### F-017 Seven settings forms repeat load-match-error block and save flow in one 602-line file
 
-- Hotspot: H5. Severity P2, confidence 0.71. Lens members: Frontend.0, RespApp.3, DupApp.2, DupApp.3. Status: **new** (verdict: pending).
+- Hotspot: H5. Severity P2, confidence 0.71. Lens members: Frontend.0, RespApp.3, DupApp.2, DupApp.3. Status: **accept** (skeptic: plausible, value 3, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/app/src/views/balloons.rs:27-50, crates/app/src/views/balloons.rs:78-86, crates/app/src/views/settings.rs:107-139, crates/app/src/views/settings.rs:110-138, crates/app/src/views/settings.rs:111-137, crates/app/src/views/settings.rs:13-72, crates/app/src/views/settings.rs:14-75, crates/app/src/views/settings.rs:141-300, crates/app/src/views/settings.rs:207-225, crates/app/src/views/settings.rs:208-224, crates/app/src/views/settings.rs:215-229, crates/app/src/views/settings.rs:272-283, crates/app/src/views/settings.rs:276-284, crates/app/src/views/settings.rs:310-325, crates/app/src/views/settings.rs:339-402, crates/app/src/views/settings.rs:352-366, crates/app/src/views/settings.rs:366-381, crates/app/src/views/settings.rs:370-382, crates/app/src/views/settings.rs:420-480, crates/app/src/views/settings.rs:434-449, crates/app/src/views/settings.rs:450-462, crates/app/src/views/settings.rs:450-463, crates/app/src/views/settings.rs:8-73
 - Tests covering: none (crates/app has no tests; verify in browser via dx serve), none (verify in browser, both themes)
@@ -811,7 +811,7 @@ match map() { Some(Ok((enabled, url))) => rsx!{ MapForm {..} }, Some(Err(e)) => 
 
 ### F-018 'At least one list stays visible' invariant enforced by hand in three files
 
-- Hotspot: none. Severity P3, confidence 0.55. Lens members: Frontend.2, RespApp.4. Status: **new** (verdict: pending).
+- Hotspot: none. Severity P3, confidence 0.55. Lens members: Frontend.2, RespApp.4. Status: **reject** (skeptic: refuted, value 1, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/app/src/components/header.rs:52-100, crates/app/src/components/header.rs:52-90, crates/app/src/prefs.rs:44-62, crates/app/src/prefs.rs:5-23, crates/app/src/prefs.rs:55-70, crates/app/src/views/balloons.rs:101-111, crates/app/src/views/balloons.rs:96-110
 - Tests covering: none
@@ -847,7 +847,7 @@ balloons.rs: Kind::Prints => view.prints, Kind::Balloons => view.balloons || !pr
 
 ### F-019 prefs.rs hand-rolls a JS/Rust wire format
 
-- Hotspot: none. Severity P3, confidence 0.5. Lens members: Frontend.3. Status: **new** (verdict: pending).
+- Hotspot: none. Severity P3, confidence 0.5. Lens members: Frontend.3. Status: **reject** (skeptic: refuted, value 1, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: dependency: serde as a direct dependency of crates/app (ask first).
 - Files: crates/app/src/prefs.rs:33-88
 - Tests covering: none
@@ -869,7 +869,7 @@ r#"try {{ localStorage.setItem("view", JSON.stringify({{prints: {}, balloons: {}
 
 ### F-020 Snapshot: only one of three update paths lives in core
 
-- Hotspot: none. Severity P3, confidence 0.55. Lens members: RespCore.4. Status: **new** (verdict: pending).
+- Hotspot: none. Severity P3, confidence 0.55. Lens members: RespCore.4. Status: **accept** (skeptic: plausible, value 2, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/backend/src/tracker.rs:128-166, crates/backend/src/tracker.rs:196-212, crates/backend/src/tracker.rs:76-98, crates/core/src/snapshot.rs:34-52
 - Tests covering: crates/backend/tests/tracker.rs, crates/core/tests/snapshot.rs
@@ -889,7 +889,7 @@ tracker.rs run: `self.sender.send_if_modified(|current| current.merge(new))`
 
 ### F-021 PrintJob 'show the machine once' rule split between core and two UI sites
 
-- Hotspot: none. Severity P3, confidence 0.5. Lens members: RespCore.6. Status: **new** (verdict: pending).
+- Hotspot: none. Severity P3, confidence 0.5. Lens members: RespCore.6. Status: **reject** (skeptic: refuted, value 1, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/app/src/components/print_job_card.rs:8-12, crates/app/src/components/scan_box.rs:76-84, crates/core/src/print_job.rs:27-36
 - Tests covering: crates/core/tests/print_job.rs
@@ -908,7 +908,7 @@ scan:  `Some(ip) if j.team_name.is_some() => format!("machine {ip}"), _ => forma
 
 ### F-022 server.rs knows backend start-up choreography
 
-- Hotspot: none. Severity P3, confidence 0.35. Lens members: RespApp.5. Status: **new** (verdict: pending).
+- Hotspot: none. Severity P3, confidence 0.35. Lens members: RespApp.5. Status: **reject** (skeptic: refuted, value 1, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/app/src/server.rs:55-70
 - Tests covering: none
@@ -932,7 +932,7 @@ tokio::spawn(Arc::clone(&printing).run(queue));
 
 ### F-023 Balloon/print-job delivery dispatch and 270-line Balloons component
 
-- Hotspot: none. Severity P3, confidence 0.5. Lens members: DupApp.5, Frontend.5. Status: **new** (verdict: pending).
+- Hotspot: none. Severity P3, confidence 0.5. Lens members: DupApp.5, Frontend.5. Status: **reject** (skeptic: refuted, value 1, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/app/src/components/scan_box.rs:244-249, crates/app/src/live.rs:23-31, crates/app/src/views/balloons.rs:20-210, crates/app/src/views/balloons.rs:24-50, crates/app/src/views/balloons.rs:78-92
 - Tests covering: none (verify in browser)
@@ -969,7 +969,7 @@ if delivered { spawn(request); } else { toasts.cancelable(message, request); }
 
 ### F-024 Toasts::push subscribes the calling effect to every toast
 
-- Hotspot: none. Severity P3, confidence 0.6. Lens members: Frontend.4. Status: **new** (verdict: pending).
+- Hotspot: none. Severity P3, confidence 0.6. Lens members: Frontend.4. Status: **accept** (skeptic: confirmed, value 2, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/app/src/components/toast.rs:85-92, crates/app/src/views/balloons.rs:53-77
 - Tests covering: none
@@ -991,7 +991,7 @@ fn push(self, kind: Kind, message: String) -> u64 {
 
 ### F-025 Refresh interval bursts after a slow refresh (MissedTickBehavior::Burst)
 
-- Hotspot: none. Severity P3, confidence 0.7. Lens members: Concurrency.5. Status: **new** (verdict: pending).
+- Hotspot: none. Severity P3, confidence 0.7. Lens members: Concurrency.5. Status: **defer** (skeptic: plausible, value 2, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/backend/src/tracker.rs:78-97
 - Tests covering: crates/backend/tests/tracker.rs
@@ -1014,7 +1014,7 @@ loop {
 
 ### F-026 start_new_contest does not drain the print queue
 
-- Hotspot: none. Severity P3, confidence 0.5. Lens members: Concurrency.3. Status: **new** (verdict: pending).
+- Hotspot: none. Severity P3, confidence 0.5. Lens members: Concurrency.3. Status: **defer** (skeptic: refuted, value 2, risk med; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/backend/src/printing.rs:68-90, crates/backend/src/printing.rs:92-100, crates/backend/src/tracker.rs:104-111
 - Tests covering: crates/backend/tests/printing.rs, crates/backend/tests/tracker.rs
@@ -1036,7 +1036,7 @@ print_with_retries: let snapshot = self.tracker.snapshot(); snapshot.balloons.it
 
 ### F-027 TEST: shared fakes in tests/common (fake DOMjudge/printer/HTTP duplicated)
 
-- Hotspot: H10. Severity P2, confidence 0.9. Lens members: TestsBackend.0. Status: **new** (verdict: pending).
+- Hotspot: H10. Severity P2, confidence 0.9. Lens members: TestsBackend.0. Status: **accept** (skeptic: plausible, value 3, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/backend/tests/auto_print.rs:16-114, crates/backend/tests/common/mod.rs:1-12, crates/backend/tests/maps.rs:7-28, crates/backend/tests/printer.rs:29-61, crates/backend/tests/tracker.rs:138-207
 - Tests covering: auto_print.rs, maps.rs, printer.rs, tracker.rs
@@ -1053,7 +1053,7 @@ tracker.rs:151 `async fn fake_domjudge(submissions, judgements: Judgements) -> S
 
 ### F-028 TEST: tracker ticket overlay, held set and start_new_contest untested
 
-- Hotspot: H2. Severity P1, confidence 0.85. Lens members: TestsBackend.1, TestsBackend.2. Status: **new** (verdict: pending).
+- Hotspot: H2. Severity P1, confidence 0.85. Lens members: TestsBackend.1, TestsBackend.2. Status: **accept** (skeptic: confirmed, value 4, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/backend/src/tracker.rs:102-111, crates/backend/src/tracker.rs:132-210, crates/backend/src/tracker.rs:55-58, crates/backend/tests/auto_print.rs:135-151, crates/backend/tests/auto_print.rs:157-179, crates/backend/tests/store.rs:279-298, crates/backend/tests/tracker.rs:108-114
 - Tests covering: auto_print.rs::a_balloon_held_for_the_first_solve_prints_when_released_however_old, auto_print.rs::a_new_recent_balloon_prints_once, printing.rs::a_held_balloon_prints_however_old, store.rs::clear_contest_forgets_tickets_and_print_jobs_but_not_job_ids, tracker.rs::a_balloon_that_is_not_listed_is_not_queued_for_printing
@@ -1093,7 +1093,7 @@ The auto_print 'held ... prints when released however old' test passes even with
 
 ### F-029 TEST: DOMjudge-facing Tracker/Client behaviour untested (delivery, trigger_refresh, groups, frozen)
 
-- Hotspot: none. Severity P1, confidence 0.85. Lens members: TestsBackend.3. Status: **new** (verdict: pending).
+- Hotspot: none. Severity P1, confidence 0.85. Lens members: TestsBackend.3. Status: **accept** (skeptic: confirmed, value 3, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/backend/src/domjudge.rs:162-185, crates/backend/src/tracker.rs:113-130, crates/backend/src/tracker.rs:161-173, crates/backend/src/tracker.rs:230-237, crates/backend/src/tracker.rs:350-360, crates/backend/src/tracker.rs:71-74, crates/backend/tests/tracker.rs:61-97
 - Tests covering: print_jobs.rs::register_publishes_the_job, tracker.rs::set_delivered_*, tracker.rs::updates_follow_the_running_tracker
@@ -1111,7 +1111,7 @@ Tests for `set_delivered` are `..._without_connection_fails`, `..._on_unreachabl
 
 ### F-030 TEST: auto-print window and auto_print guard only unit-tested; unix_now survives
 
-- Hotspot: H3. Severity P1, confidence 0.9. Lens members: TestsBackend.4. Status: **new** (verdict: pending).
+- Hotspot: H3. Severity P1, confidence 0.9. Lens members: TestsBackend.4. Status: **accept** (skeptic: confirmed, value 4, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/backend/src/printing.rs:195-221, crates/backend/src/printing.rs:26-35, crates/backend/tests/auto_print.rs:135-193, crates/backend/tests/auto_print.rs:84-114
 - Tests covering: auto_print.rs::a_new_recent_balloon_prints_once, printing.rs (to_print unit tests)
@@ -1136,7 +1136,7 @@ to_print(&snapshot.balloons, &new, unix_now(), &self.tracker.held())
 
 ### F-031 TEST: printing characterization missing (check_template, test_print, failures, no-retry)
 
-- Hotspot: H6. Severity P1, confidence 0.8. Lens members: TestsBackend.5. Status: **new** (verdict: pending).
+- Hotspot: H6. Severity P1, confidence 0.8. Lens members: TestsBackend.5. Status: **accept** (skeptic: confirmed, value 3, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/backend/src/printing.rs:92-189, crates/backend/tests/auto_print.rs, crates/backend/tests/printer.rs
 - Tests covering: maps.rs, printer.rs, ticket.rs
@@ -1161,7 +1161,7 @@ printing.rs tests only cover the pure `to_print`; `Printing` is exercised only b
 
 ### F-032 TEST: event_feed has no test
 
-- Hotspot: none. Severity P2, confidence 0.8. Lens members: TestsBackend.6. Status: **new** (verdict: pending).
+- Hotspot: none. Severity P2, confidence 0.8. Lens members: TestsBackend.6. Status: **defer** (skeptic: plausible, value 2, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/backend/src/event_feed.rs:15-40, crates/backend/tests/
 - Tests covering: none
@@ -1186,7 +1186,7 @@ backoff = (backoff * 2).min(MAX_BACKOFF);
 
 ### F-033 TEST: stored time text and HH:MM never asserted (clock survivors)
 
-- Hotspot: H3. Severity P2, confidence 0.85. Lens members: TestsBackend.7. Status: **new** (verdict: pending).
+- Hotspot: H3. Severity P2, confidence 0.85. Lens members: TestsBackend.7. Status: **accept** (skeptic: confirmed, value 3, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/backend/src/clock.rs:1-6, crates/backend/src/print_jobs.rs:85-95, crates/backend/src/printing.rs:73-78, crates/backend/src/store.rs:407-411, crates/backend/tests/print_jobs.rs:64-84, crates/backend/tests/store.rs:164-190
 - Tests covering: print_jobs.rs::register_publishes_the_job, store.rs::tickets_record_prints_and_failures
@@ -1209,7 +1209,7 @@ store.rs tests feed hand-written `"2026-12-01 14:02:33"`; print_jobs tests check
 
 ### F-034 TEST: ticket template contract and rendered pixels untested
 
-- Hotspot: none. Severity P2, confidence 0.75. Lens members: TestsBackend.8. Status: **new** (verdict: pending).
+- Hotspot: none. Severity P2, confidence 0.75. Lens members: TestsBackend.8. Status: **accept** (skeptic: confirmed, value 3, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none (a new binary test fixture, if the golden route is chosen).
 - Files: crates/backend/src/ticket.rs:163-178, crates/backend/src/ticket.rs:203-231, crates/backend/src/ticket.rs:75-105, crates/backend/tests/ticket.rs:1-127
 - Tests covering: ticket.rs::check_* (5 tests), ticket.rs::renders_as_wide_as_the_print_head
@@ -1234,7 +1234,7 @@ Tests only look at PNG width/height and at `check` erroring. The `delivered`/`in
 
 ### F-035 TEST: first_solve decision edge cases untested
 
-- Hotspot: H2. Severity P2, confidence 0.8. Lens members: TestsBackend.9. Status: **new** (verdict: pending).
+- Hotspot: H2. Severity P2, confidence 0.8. Lens members: TestsBackend.9. Status: **accept** (skeptic: confirmed, value 3, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/backend/src/first_solve.rs:33-70, crates/backend/src/tracker.rs:251-318, crates/backend/tests/first_solve.rs:1-113, crates/backend/tests/tracker.rs:209-309
 - Tests covering: first_solve.rs (8 tests), tracker.rs::a_released_first_solve_stays_with_its_team_after_a_rejudge, tracker.rs::refresh_holds_balloons_until_the_first_solve_is_certain
@@ -1259,7 +1259,7 @@ let hold = !b.done && waiting.contains(&b.problem_id) && !excluded.contains(b.te
 
 ### F-036 TEST: error paths 'log and keep old' untested
 
-- Hotspot: H11. Severity P2, confidence 0.7. Lens members: TestsBackend.10. Status: **new** (verdict: pending).
+- Hotspot: H11. Severity P2, confidence 0.7. Lens members: TestsBackend.10. Status: **accept** (skeptic: confirmed, value 3, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/backend/src/tracker.rs:161-181, crates/backend/src/tracker.rs:85-100, crates/backend/tests/common/mod.rs:6-12, crates/backend/tests/tracker.rs
 - Tests covering: none
@@ -1281,7 +1281,7 @@ Neither branch, nor `tickets()`'s `unwrap_or_else` (everything shows as not prin
 
 ### F-037 TEST: surviving-mutant triage (small real gaps vs equivalent)
 
-- Hotspot: none. Severity P3, confidence 0.8. Lens members: TestsBackend.11. Status: **new** (verdict: pending).
+- Hotspot: none. Severity P3, confidence 0.8. Lens members: TestsBackend.11. Status: **accept** (skeptic: plausible, value 2, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/backend/src/domjudge.rs:71-81, crates/backend/src/print_jobs.rs:40-49, crates/backend/src/store.rs:220-249, crates/backend/src/ticket.rs:181-201
 - Tests covering: domjudge_config.rs, print_jobs.rs::takes_numbers_as_text, store.rs::mark_seen_returns_only_new_balloons
@@ -1298,7 +1298,7 @@ Real but cheap: `domjudge.rs:74 replace <Config as Debug>::fmt with Ok(Default::
 
 ### F-038 TEST: wording-coupled tests and 40-line omnibus store test guarding H1
 
-- Hotspot: H1. Severity P3, confidence 0.6. Lens members: TestsBackend.12. Status: **new** (verdict: pending).
+- Hotspot: H1. Severity P3, confidence 0.6. Lens members: TestsBackend.12. Status: **reject** (skeptic: refuted, value 1, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/backend/tests/auto_print.rs:127-133, crates/backend/tests/store.rs:192-232, crates/backend/tests/ticket.rs:98-122, crates/backend/tests/tracker.rs:19-30, crates/backend/tests/tracker.rs:61-97
 - Tests covering: store.rs::a_first_solve_never_moves_and_is_forgotten_with_the_contest_or_filters, ticket.rs::check_*
@@ -1315,7 +1315,7 @@ Real but cheap: `domjudge.rs:74 replace <Config as Debug>::fmt with Ok(Default::
 
 ### F-039 TEST: core validators assert substrings, messages not pinned; MapUrl survivors
 
-- Hotspot: H4. Severity P2, confidence 0.85. Lens members: TestsCore.2. Status: **new** (verdict: pending).
+- Hotspot: H4. Severity P2, confidence 0.85. Lens members: TestsCore.2. Status: **accept** (skeptic: confirmed, value 3, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/core/src/map.rs:14-46, crates/core/src/settings.rs:16-130, crates/core/tests/map.rs:37-66, crates/core/tests/settings.rs:11-98
 - Tests covering: crates/core/tests/map.rs, crates/core/tests/settings.rs
@@ -1340,7 +1340,7 @@ assert_eq!(url("  ").normalized(), MapUrl::default());   // survives `normalized
 
 ### F-040 TEST: core snapshot merge/from_domjudge state and wire-type fixtures thin
 
-- Hotspot: none. Severity P3, confidence 0.68. Lens members: TestsCore.3, TestsCore.4. Status: **new** (verdict: pending).
+- Hotspot: none. Severity P3, confidence 0.68. Lens members: TestsCore.3, TestsCore.4. Status: **accept** (skeptic: plausible, value 1, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/core/src/balloon.rs:33-35, crates/core/src/balloon.rs:97, crates/core/src/domjudge.rs:38-56, crates/core/src/snapshot.rs:36-50, crates/core/tests/balloon.rs:30-35, crates/core/tests/domjudge.rs:3-27, crates/core/tests/snapshot.rs:64-96
 - Tests covering: crates/core/tests/balloon.rs, crates/core/tests/domjudge.rs, crates/core/tests/snapshot.rs
@@ -1374,7 +1374,7 @@ assert_eq!(b.location.as_deref(), Some("Room 2, seat 14"))
 
 ### F-041 DOCS: print jobs named as refresh trigger; real triggers omitted
 
-- Hotspot: none. Severity P3, confidence 0.9. Lens members: Docs.0. Status: **new** (verdict: pending).
+- Hotspot: none. Severity P3, confidence 0.9. Lens members: Docs.0. Status: **accept** (skeptic: confirmed, value 2, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: AGENTS.md:29-29, crates/backend/src/print_jobs.rs:84-119, crates/backend/src/tracker.rs:159-172, crates/backend/src/tracker.rs:17-19
 - Tests covering: none
@@ -1394,7 +1394,7 @@ actual trigger_refresh callers: event_feed.rs:34, tracker.rs set_delivered and s
 
 ### F-042 DOCS: to_print 'at most one per problem' and auto-print rule stated inconsistently
 
-- Hotspot: none. Severity P3, confidence 0.7. Lens members: Docs.1. Status: **new** (verdict: pending).
+- Hotspot: none. Severity P3, confidence 0.7. Lens members: Docs.1. Status: **accept** (skeptic: plausible, value 1, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: README.md:69-69, crates/backend/src/printing.rs:192-217, crates/backend/src/printing.rs:196-199
 - Tests covering: crates/backend/tests/auto_print.rs, crates/backend/tests/tracker.rs
@@ -1417,7 +1417,7 @@ pub fn to_print(...) {
 
 ### F-043 DOCS: 'New contest' clears more than documented
 
-- Hotspot: none. Severity P3, confidence 0.75. Lens members: Docs.2. Status: **new** (verdict: pending).
+- Hotspot: none. Severity P3, confidence 0.75. Lens members: Docs.2. Status: **accept** (skeptic: plausible, value 1, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: crates/app/src/api.rs:186-190, crates/app/src/views/settings.rs:307-337, crates/backend/src/store.rs:189-201, crates/backend/src/tracker.rs:101-111, docs/behaviour.md:38-38
 - Tests covering: crates/backend/tests/store.rs, crates/backend/tests/tracker.rs
@@ -1438,7 +1438,7 @@ tracker.rs: `self.held.lock().unwrap().clear();`
 
 ### F-044 DOCS: AGENTS.md module map (first_solve 'decides holds', no clock.rs) and server.rs header
 
-- Hotspot: none. Severity P3, confidence 0.7. Lens members: Docs.3. Status: **new** (verdict: pending).
+- Hotspot: none. Severity P3, confidence 0.7. Lens members: Docs.3. Status: **accept** (skeptic: confirmed, value 2, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: none.
 - Files: AGENTS.md:29-36, crates/app/src/server.rs:1-2, crates/backend/src/clock.rs:1-6, crates/backend/src/first_solve.rs:1-1, crates/backend/src/tracker.rs:252-318
 - Tests covering: crates/backend/tests/first_solve.rs, crates/backend/tests/tracker.rs
@@ -1458,7 +1458,7 @@ AGENTS.md backend list names no `clock.rs`, which formats every stored and print
 
 ### F-045 DOCS: 'seen' rule for tickets stated narrowly (migration comment is frozen)
 
-- Hotspot: none. Severity P3, confidence 0.6. Lens members: Docs.4. Status: **new** (verdict: pending).
+- Hotspot: none. Severity P3, confidence 0.6. Lens members: Docs.4. Status: **accept** (skeptic: plausible, value 1, risk low; see triage.md).
 - Behaviour preserving: yes. Boundary: applied migrations are never edited (sqlx checksum); fix only the store.rs doc.
 - Files: crates/backend/migrations/20261201220000_printing.sql:9-17, crates/backend/src/store.rs:211-215, crates/backend/src/tracker.rs:332-343
 - Tests covering: crates/backend/tests/auto_print.rs, crates/backend/tests/store.rs, crates/backend/tests/tracker.rs
