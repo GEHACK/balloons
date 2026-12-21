@@ -1,0 +1,6 @@
+crates/backend/src/event_feed.rs:25:28: replace * with / in follow
+crates/backend/src/event_feed.rs:32:5: replace read with ()
+crates/backend/src/event_feed.rs:33:12: delete ! in read
+crates/backend/src/event_feed.rs:35:73: replace != with == in read
+crates/backend/src/store.rs:248:25: replace > with >= in Store::mark_seen
+crates/backend/src/ticket.rs:188:19: replace match guard ticket.map.is_some() with true in render_with
