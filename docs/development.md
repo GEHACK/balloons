@@ -23,9 +23,11 @@ A Cargo workspace:
 The Nix flake provides the dev shell. With direnv, `direnv allow` once and it loads automatically. The dev shell builds `target/schema.db` from the migrations and points `DATABASE_URL` at it: sqlx checks queries at compile time against it. Outside the dev shell, set `DATABASE_URL` yourself. Install `dx` (the Dioxus CLI) with Cargo rather than from nixpkgs: the nixpkgs build pins a `wasm-bindgen` that has to match the project's exactly.
 
 ```sh
-cd crates/app && dx serve   # run the app with hot reload
+cd crates/app && dx serve   # run the app with hot reload; needs ADMIN_PASSWORD and RUNNER_PASSWORD in .env
 cargo test                  # run all tests
 ```
+
+`dx serve` proxies :8080 to the server on another port and rewrites `Host`, so Bode's cross-site check refuses the login form posted there (403). Log in on the server's own port instead: `lsof -nP -iTCP -sTCP:LISTEN | grep server-`.
 
 A local DOMjudge with a judgehost runs in Docker (`dev/domjudge/`):
 
@@ -75,6 +77,8 @@ The image listens on all interfaces (`IP=0.0.0.0`), runs as an unprivileged user
 Not needed for a first contest, but wanted:
 
 - **Connection self-test** on the settings page. Saving now only checks the form, so a wrong password or contest id shows up later as an error on the balloons page. The test would report, check by check: DOMjudge reachable, credentials accepted, the user has balloon and API reader access, the contest exists, and the version has `/undone`.
+- **Authenticated print-job webhook.** `POST /api/print-jobs` needs no login so cuproxy can call it; anyone who can reach Bode (a contestant, if the network allows) can post fake print jobs. Options: a shared token in the URL or a header that cuproxy's `WEBHOOKS_TO_CALL` can carry (check what cuproxy supports), or accepting only cuproxy's address.
+- **HTTPS and login throttling.** Bode serves plain HTTP, so session cookies and the password at login cross the network readable (put a TLS reverse proxy in front where the network is shared), and wrong passwords aren't throttled, so use long random passwords.
 - **Contest id.** It's typed by hand now. DOMjudge may pick the active contest itself when none is given; look into whether Bode can rely on that, or offer `/contests` as a choice.
 - **Print-job tickets.** A setting to also print a ticket for team print jobs, once those come in through cuproxy.
 - **A printer per station**, instead of one for the whole server.

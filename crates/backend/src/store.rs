@@ -8,6 +8,7 @@ use bode_core::settings::{GroupFilters, PrinterSettings};
 use sqlx::{SqlitePool, sqlite::SqliteConnectOptions};
 use std::collections::HashMap;
 use std::path::Path;
+pub use tower_sessions_sqlx_store::SqliteStore;
 
 // Values of `group_filters.filter`. They must match the CHECK constraint in the
 // init migration.
@@ -27,6 +28,14 @@ impl Store {
         let pool = SqlitePool::connect_with(opts).await?;
         sqlx::migrate!().run(&pool).await?;
         Ok(Store { pool })
+    }
+
+    /// Login sessions, in tower-sessions' own `tower_sessions` table: it
+    /// creates that table itself, outside `migrations/`.
+    pub async fn sessions(&self) -> Result<SqliteStore, sqlx::Error> {
+        let sessions = SqliteStore::new(self.pool.clone());
+        sessions.migrate().await?;
+        Ok(sessions)
     }
 
     /// `None` until a connection is configured.

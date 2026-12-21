@@ -2,7 +2,7 @@ use crate::components::{
     BalloonCard, Header, PrintJobCard, ScanBox, StationToggles, StatusDot, ui, use_toasts,
 };
 use crate::prefs::use_prefs;
-use crate::{Route, api, live::use_live_snapshot};
+use crate::{api, live::use_live_snapshot};
 use bode_core::{
     balloon::{Balloon, Ticket},
     print_job::PrintJob,
@@ -22,6 +22,8 @@ enum Kind {
 pub fn Balloons() -> Element {
     let live = use_live_snapshot()?;
     let snapshot = live.snapshot;
+    let admin = use_server_future(api::is_admin)?;
+    let admin = matches!(admin(), Some(Ok(true)));
     let view = (use_prefs().view)();
     let toasts = use_toasts();
 
@@ -177,14 +179,14 @@ pub fn Balloons() -> Element {
                 StationToggles {}
             }
             StatusDot { connected, status: snapshot.status.clone() }
-            Link {
-                class: "text-sm text-muted hover:text-fg",
-                to: Route::Settings {},
-                "Settings"
+            if admin {
+                // A plain link: the browser must ask the server, which sends a lapsed login to the login page.
+                a { class: "text-sm text-muted hover:text-fg", href: "/settings", "Settings" }
             }
         }
         main { class: "mx-auto flex max-w-5xl flex-col gap-6 px-6 py-8",
             Banners {
+                admin,
                 connected,
                 status: snapshot.status.clone(),
                 frozen: snapshot.frozen,
@@ -224,7 +226,13 @@ fn ListSection(title: String, count: usize, empty: String, children: Element) ->
 
 /// What's wrong with the lists, for as long as it lasts, unlike a toast.
 #[component]
-fn Banners(connected: bool, status: DomjudgeStatus, frozen: bool, held: Vec<String>) -> Element {
+fn Banners(
+    admin: bool,
+    connected: bool,
+    status: DomjudgeStatus,
+    frozen: bool,
+    held: Vec<String>,
+) -> Element {
     let held = held.join(", ");
     rsx! {
         if !connected {
@@ -236,7 +244,11 @@ fn Banners(connected: bool, status: DomjudgeStatus, frozen: bool, held: Vec<Stri
             DomjudgeStatus::Unconfigured => rsx! {
                 Banner { tone: Tone::Warn,
                     "No DOMjudge connection configured. "
-                    Link { class: "font-semibold underline", to: Route::Settings {}, "Set it up" }
+                    if admin {
+                        a { class: "font-semibold underline", href: "/settings", "Set it up" }
+                    } else {
+                        "Ask an admin to set it up."
+                    }
                 }
             },
             DomjudgeStatus::Error(e) => rsx! {
