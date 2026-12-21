@@ -46,12 +46,13 @@ async fn fake_printer() -> (String, Received) {
     (address, received)
 }
 
-/// Bode with automatic printing on, tracker and print queue running.
+/// Bode with automatic printing on or off, tracker and print queue running.
 async fn run_bode(
     done: bool,
     age: u64,
     submissions: &str,
     judgements: &str,
+    auto_print: bool,
 ) -> (Store, TempDir, Arc<Tracker>, Received, FakeDomjudge) {
     let (store, dir) = fresh_store().await;
     let fake = fake_domjudge(done, age, submissions, judgements).await;
@@ -63,7 +64,7 @@ async fn run_bode(
     let settings = PrinterSettings {
         address,
         width_dots: 384,
-        auto_print: true,
+        auto_print,
     };
     store.set_printer_settings(&settings, &[]).await.unwrap();
 
@@ -96,7 +97,7 @@ async fn refresh_a_few_times(tracker: &Tracker) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_recent_balloon_prints_once() {
-    let (store, _dir, tracker, received, _fake) = run_bode(false, 0, "[]", "[]").await;
+    let (store, _dir, tracker, received, _fake) = run_bode(false, 0, "[]", "[]", true).await;
 
     wait_for("the ticket to be printed", || async {
         matches!(
@@ -107,9 +108,19 @@ async fn a_new_recent_balloon_prints_once() {
     .await;
     refresh_a_few_times(&tracker).await;
 
-    let received = received.lock().unwrap();
-    assert_eq!(received.len(), 1, "one ticket, not one per refresh");
-    assert!(received[0].windows(3).any(|w| w == b"\x1dv0"), "no image");
+    {
+        let received = received.lock().unwrap();
+        assert_eq!(received.len(), 1, "one ticket, not one per refresh");
+        assert!(received[0].windows(3).any(|w| w == b"\x1dv0"), "no image");
+    }
+
+    // The store keeps `YYYY-MM-DD HH:MM:SS` and shows `HH:MM`.
+    let Some(Ticket::Printed(at)) = store.tickets().await.unwrap().remove(&1) else {
+        panic!("not printed any more");
+    };
+    let digits: Vec<bool> = at.chars().map(|c| c.is_ascii_digit()).collect();
+    assert_eq!(digits, [true, true, false, true, true], "{at:?}");
+    assert_eq!(&at[2..3], ":", "{at:?}");
 }
 
 /// Team t3 submitted before t1 and isn't judged yet.
@@ -124,6 +135,7 @@ async fn a_balloon_held_for_the_first_solve_prints_when_released_however_old() {
         3600,
         T1_AFTER_T3,
         r#"[{"submission_id":"s1","judgement_type_id":"AC"}]"#,
+        true,
     )
     .await;
 
@@ -148,7 +160,7 @@ async fn a_balloon_held_for_the_first_solve_prints_when_released_however_old() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_delivered_balloon_prints_nothing() {
-    let (store, _dir, tracker, received, _fake) = run_bode(true, 0, "[]", "[]").await;
+    let (store, _dir, tracker, received, _fake) = run_bode(true, 0, "[]", "[]", true).await;
 
     // Seen means the auto-printer has looked at it and decided.
     wait_for("the balloon to be seen", || async {
@@ -158,4 +170,44 @@ async fn a_delivered_balloon_prints_nothing() {
     refresh_a_few_times(&tracker).await;
 
     assert!(received.lock().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_old_balloon_that_is_neither_held_nor_the_first_solve_is_not_printed() {
+    // Submitted an hour ago, and team t2 solved the problem before it: not
+    // held, not the first solve, outside the five minutes.
+    let (store, _dir, tracker, received, _fake) = run_bode(
+        false,
+        3600,
+        r#"[{"id":"s0","team_id":"t2","problem_id":"p","time":"2026-12-19T09:59:00.000+01:00"},
+        {"id":"s1","team_id":"t1","problem_id":"p","time":"2026-12-19T10:00:00.000+01:00"}]"#,
+        r#"[{"submission_id":"s0","judgement_type_id":"AC"},
+        {"submission_id":"s1","judgement_type_id":"AC"}]"#,
+        true,
+    )
+    .await;
+
+    // Seen means the auto-printer has looked at it and decided.
+    wait_for("the balloon to be seen", || async {
+        store.tickets().await.unwrap().contains_key(&1)
+    })
+    .await;
+    refresh_a_few_times(&tracker).await;
+
+    assert!(received.lock().unwrap().is_empty());
+    assert_eq!(store.tickets().await.unwrap()[&1], Ticket::NotPrinted);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn with_automatic_printing_off_nothing_prints_and_nothing_is_seen() {
+    let (store, _dir, tracker, received, _fake) = run_bode(false, 0, "[]", "[]", false).await;
+
+    wait_for("the balloon to show up", || async {
+        !tracker.snapshot().balloons.is_empty()
+    })
+    .await;
+    refresh_a_few_times(&tracker).await;
+
+    assert!(received.lock().unwrap().is_empty());
+    assert!(store.tickets().await.unwrap().is_empty(), "seen while off");
 }
