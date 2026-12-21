@@ -1,0 +1,260 @@
+   Compiling bode-backend v0.1.0 (/Users/bartjan/Documents/GEHACK/balloons/crates/backend)
+   Compiling bode v0.1.0 (/Users/bartjan/Documents/GEHACK/balloons/crates/app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.03s
+     Running unittests src/main.rs (target/debug/build/bode/22c5d192ff88e0e8/out/bode-22c5d192ff88e0e8)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/bode-backend/66a69e6a4c9eff9c/out/bode_backend-66a69e6a4c9eff9c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/auto_print.rs (target/debug/build/bode-backend/0c7adb08bccf620f/out/auto_print-0c7adb08bccf620f)
+
+running 3 tests
+test a_delivered_balloon_prints_nothing ... ok
+test a_new_recent_balloon_prints_once ... ok
+test a_balloon_held_for_the_first_solve_prints_when_released_however_old ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.58s
+
+     Running tests/csrf.rs (target/debug/build/bode-backend/752f22ec8421438b/out/csrf-752f22ec8421438b)
+
+running 2 tests
+test another_site_cannot_post_without_a_preflight ... ok
+test bodes_own_pages_cuproxy_and_reads_pass ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/domjudge_config.rs (target/debug/build/bode-backend/d6ddc556a4505bff/out/domjudge_config-d6ddc556a4505bff)
+
+running 5 tests
+test first_save_needs_a_password ... ok
+test changing_url_or_user_needs_the_password_again ... ok
+test missing_or_empty_password_keeps_the_current_one ... ok
+test invalid_connection_is_rejected ... ok
+test new_password_replaces_the_current_one ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/first_solve.rs (target/debug/build/bode-backend/4a22f38d7ffe50ce/out/first_solve-4a22f38d7ffe50ce)
+
+running 9 tests
+test a_judgement_still_running_counts_as_pending ... ok
+test a_problem_nobody_counting_solved_has_no_entry ... ok
+test an_earlier_rejected_submission_is_skipped ... ok
+test an_earlier_submission_without_verdict_holds_the_problem ... ok
+test an_unreadable_time_is_an_error ... ok
+test earliest_correct_wins_and_later_pending_does_not_matter ... ok
+test excluded_teams_neither_hold_nor_win ... ok
+test hidden_and_no_first_solve_groups_are_excluded ... ok
+test order_comes_from_the_parsed_time_not_the_text_or_the_list ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/maps.rs (target/debug/build/bode-backend/abf3ac340403b3b4/out/maps-abf3ac340403b3b4)
+
+running 3 tests
+test unreachable_fails ... ok
+test fetches_once_then_from_the_cache ... ok
+test failures_are_not_cached ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/print_jobs.rs (target/debug/build/bode-backend/fe3a849a66cda1b6/out/print_jobs-fe3a849a66cda1b6)
+
+running 11 tests
+test falls_back_to_the_first_forwarded_address ... ok
+test the_answer_holds_the_scan_code_or_an_empty_one ... ok
+test ignores_empty_and_non_text_fields ... ok
+test invalid_json_still_registers_the_machine ... ok
+test reads_what_cuproxy_sends ... ok
+test takes_numbers_as_text ... ok
+test delivering_an_unknown_job_fails ... ok
+test turned_off_registers_nothing_and_hides_the_list ... ok
+test register_publishes_the_job ... ok
+test deliver_and_undo ... ok
+test turning_on_again_shows_the_earlier_jobs ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/printer.rs (target/debug/build/bode-backend/0dfc48995573b53c/out/printer-0dfc48995573b53c)
+
+running 2 tests
+test unreachable_printer_fails ... ok
+test sends_a_raster_image_and_cuts ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.35s
+
+     Running tests/printing.rs (target/debug/build/bode-backend/41dc34dd0114052d/out/printing-41dc34dd0114052d)
+
+running 5 tests
+test a_first_solve_prints_however_old ... ok
+test prints_only_new_recent_balloons ... ok
+test a_held_balloon_prints_however_old ... ok
+test a_delivered_balloon_never_prints ... ok
+test a_submission_exactly_at_the_window_prints ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/store.rs (target/debug/build/bode-backend/aca0284c79b1f9b7/out/store-aca0284c79b1f9b7)
+
+running 15 tests
+test printer_settings_start_off_and_round_trip ... ok
+test changing_config ... ok
+test mark_seen_returns_only_new_balloons ... ok
+test fresh_store_is_empty ... ok
+test fresh_group_filters_are_empty ... ok
+test group_filters_round_trip ... ok
+test maps_start_on_without_a_url_and_round_trip ... ok
+test clear_contest_forgets_tickets_and_print_jobs_but_not_job_ids ... ok
+test first_solves_found_before_a_save_are_not_kept ... ok
+test a_first_solve_never_moves_and_is_forgotten_with_the_contest_or_filters ... ok
+test set_fresh_config ... ok
+test the_ticket_template_starts_built_in_and_round_trips ... ok
+test setting_fewer_group_filters_removes_the_rest ... ok
+test tickets_record_prints_and_failures ... ok
+test turning_auto_print_on_marks_the_shown_balloons_as_seen ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests/ticket.rs (target/debug/build/bode-backend/d8ac71226a2e6010/out/ticket-d8ac71226a2e6010)
+
+running 10 tests
+test check_refuses_a_template_that_does_not_compile ... ok
+test check_compiles_the_first_solve_variant_too ... ok
+test renders_without_a_location ... ok
+test a_custom_template_is_used ... ok
+test renders_as_wide_as_the_print_head ... ok
+test a_broken_custom_template_falls_back_to_the_built_in_one ... ok
+test check_compiles_the_map_variant_too ... ok
+test a_map_that_is_no_image_is_left_out ... ok
+test a_map_makes_the_ticket_taller ... ok
+test check_accepts_the_built_in_template ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.64s
+
+     Running tests/tracker.rs (target/debug/build/bode-backend/b21766649ea6d89b/out/tracker-b21766649ea6d89b)
+
+running 14 tests
+test a_balloon_that_is_not_listed_is_not_queued_for_printing ... ok
+test fresh_tracker_is_unconfigured ... ok
+test set_delivered_without_connection_fails ... ok
+test set_undelivered_on_unreachable_domjudge_fails ... ok
+test set_delivered_on_unreachable_domjudge_fails ... ok
+test a_no_first_solve_team_is_never_held ... ok
+test a_problem_solved_only_by_no_first_solve_teams_needs_no_submissions ... ok
+test refresh_holds_balloons_until_the_first_solve_is_certain ... ok
+test refresh_hides_filtered_balloons_and_records_them_as_seen ... ok
+test a_released_first_solve_stays_with_its_team_after_a_rejudge ... ok
+test unconfigured_store_gives_unconfigured ... ok
+test unreachable_domjudge_gives_error ... ok
+test updates_start_with_the_current_snapshot ... ok
+test updates_follow_the_running_tracker ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running unittests src/lib.rs (target/debug/build/bode-core/7ac0cde889d1ff3f/out/bode_core-7ac0cde889d1ff3f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/balloon.rs (target/debug/build/bode-core/8412b6fd7c34fecd/out/balloon-8412b6fd7c34fecd)
+
+running 7 tests
+test submitted_within_the_window ... ok
+test hidden_team_disappears ... ok
+test converts_all_fields ... ok
+test any_matching_group_hides ... ok
+test team_missing_from_teams_stays_visible ... ok
+test unreadable_time_is_none ... ok
+test team_name_strips_prefix ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/domjudge.rs (target/debug/build/bode-core/6a854456e4261d50/out/domjudge-6a854456e4261d50)
+
+running 4 tests
+test contest_parsing ... ok
+test groups_parsing ... ok
+test balloon_deserializes ... ok
+test group_from_domjudge ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/map.rs (target/debug/build/bode-core/d8207e4e139acf70/out/map-d8207e4e139acf70)
+
+running 5 tests
+test fills_in_the_team ... ok
+test empty_means_no_maps ... ok
+test missing_location_is_empty ... ok
+test validates ... ok
+test encodes_values ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/print_job.rs (target/debug/build/bode-core/98889ad40c7c5fcc/out/print_job-98889ad40c7c5fcc)
+
+running 2 tests
+test code_has_the_scan_prefix ... ok
+test recipient_prefers_the_team ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/scan.rs (target/debug/build/bode-core/7be8a7ecb528857a/out/scan-7be8a7ecb528857a)
+
+running 3 tests
+test prefix_is_case_insensitive_and_whitespace_ignored ... ok
+test balloon_and_print_job ... ok
+test rejects_anything_else ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/settings.rs (target/debug/build/bode-core/253fe685d93a6d4d/out/settings-253fe685d93a6d4d)
+
+running 8 tests
+test complete_connection_is_valid ... ok
+test printer_rejects_bad_port_and_width ... ok
+test printer_address_gets_the_default_port ... ok
+test normalized_trims_fields_and_trailing_slash ... ok
+test group_filters_trim_and_drop_empty_ids ... ok
+test empty_field_is_named ... ok
+test printer_without_address_is_fine_until_auto_print ... ok
+test url_needs_http_scheme ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/snapshot.rs (target/debug/build/bode-core/b44c12f854ba968f/out/snapshot-b44c12f854ba968f)
+
+running 6 tests
+test unconfigured_clears_balloons ... ok
+test error_keeps_balloons_and_frozen ... ok
+test error_takes_print_jobs ... ok
+test ok_replaces_everything ... ok
+test same_error_is_no_change ... ok
+test same_snapshot_is_no_change ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bode_backend
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bode_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+real	0m27.143s
+user	3m16.404s
+sys	0m17.293s
+exit 0

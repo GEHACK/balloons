@@ -10,3 +10,6 @@
 result
 
 .idea/
+
+# review round: mutants output is large; summaries are committed
+review/baseline/mutants-*/

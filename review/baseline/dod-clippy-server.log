@@ -1,0 +1,4 @@
+    Checking bode-backend v0.1.0 (/Users/bartjan/Documents/GEHACK/balloons/crates/backend)
+    Checking bode v0.1.0 (/Users/bartjan/Documents/GEHACK/balloons/crates/app)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.20s
+exit 0
