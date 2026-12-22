@@ -71,7 +71,7 @@ pub fn BalloonCard(
 /// The problem's colour with its label.
 #[component]
 pub fn BalloonCircle(balloon: Balloon) -> Element {
-    let text = text_color(&balloon.problem_rgb);
+    let text = balloon.text_color();
     rsx! {
         div {
             class: "flex size-10 shrink-0 items-center justify-center rounded-full font-bold shadow ring-1 ring-black/20",
@@ -79,15 +79,4 @@ pub fn BalloonCircle(balloon: Balloon) -> Element {
             "{balloon.problem_label}"
         }
     }
-}
-
-/// Black or white, whichever reads better on the `#rrggbb` background.
-fn text_color(rgb: &str) -> &'static str {
-    let channel = |i: usize| {
-        rgb.get(i..i + 2)
-            .and_then(|hex| u8::from_str_radix(hex, 16).ok())
-            .map_or(0.0, f32::from)
-    };
-    let luminance = 0.299 * channel(1) + 0.587 * channel(3) + 0.114 * channel(5);
-    if luminance > 150.0 { "black" } else { "white" }
 }

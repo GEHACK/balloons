@@ -3,8 +3,8 @@
 
 use bode_core::{
     domjudge::Group,
-    map::MapUrl,
-    settings::{DomjudgeConnection, GroupFilters, PrinterSettings},
+    map::{MapSettings, MapUrl},
+    settings::{DomjudgeConnection, GroupFilters, PrinterSettings, TicketTemplate},
     snapshot::Snapshot,
 };
 use dioxus::fullstack::ServerEvents;
@@ -17,7 +17,6 @@ use {
         domjudge::Config,
         printing::Printing,
         store::Store,
-        ticket::DEFAULT_TEMPLATE,
         tracker::Tracker,
     },
     dioxus::server::axum::{BoxError, Extension},
@@ -132,8 +131,7 @@ pub async fn printer_settings() -> Result<PrinterSettings, ServerFnError> {
 /// there: only new ones.
 #[post("/api/settings/printer", store: Extension<Store>, tracker: Extension<Arc<Tracker>>)]
 pub async fn set_printer_settings(settings: PrinterSettings) -> Result<(), ServerFnError> {
-    let settings = settings.normalized();
-    settings.validate().map_err(ServerFnError::new)?;
+    let settings = settings.parse().map_err(ServerFnError::new)?;
     let ids: Vec<u32> = tracker.snapshot().balloons.iter().map(|b| b.id).collect();
     store
         .set_printer_settings(&settings, &ids)
@@ -143,14 +141,13 @@ pub async fn set_printer_settings(settings: PrinterSettings) -> Result<(), Serve
 
 /// Whether tickets get a map, and its URL.
 #[get("/api/settings/map", store: Extension<Store>)]
-pub async fn map_settings() -> Result<(bool, MapUrl), ServerFnError> {
+pub async fn map_settings() -> Result<MapSettings, ServerFnError> {
     store.map_settings().await.map_err(server_error)
 }
 
 #[post("/api/settings/map", store: Extension<Store>)]
 pub async fn set_map_settings(enabled: bool, url: MapUrl) -> Result<(), ServerFnError> {
-    let url = url.normalized();
-    url.validate().map_err(ServerFnError::new)?;
+    let url = url.parse().map_err(ServerFnError::new)?;
     store
         .set_map_settings(enabled, &url)
         .await
@@ -158,32 +155,14 @@ pub async fn set_map_settings(enabled: bool, url: MapUrl) -> Result<(), ServerFn
 }
 
 /// The ticket template in use, and the built-in one (for Restore default).
-#[get("/api/settings/ticket-template", store: Extension<Store>)]
-pub async fn ticket_template() -> Result<(String, String), ServerFnError> {
-    let current = store.ticket_template().await.map_err(server_error)?;
-    Ok((
-        current.unwrap_or_else(|| DEFAULT_TEMPLATE.to_string()),
-        DEFAULT_TEMPLATE.to_string(),
-    ))
+#[get("/api/settings/ticket-template", printing: Extension<Arc<Printing>>)]
+pub async fn ticket_template() -> Result<TicketTemplate, ServerFnError> {
+    printing.template().await.map_err(server_error)
 }
 
-/// Refuses a template that doesn't compile. The built-in text is stored as no
-/// custom template, so a newer Bode's template applies.
-#[post("/api/settings/ticket-template", store: Extension<Store>, printing: Extension<Arc<Printing>>)]
+#[post("/api/settings/ticket-template", printing: Extension<Arc<Printing>>)]
 pub async fn set_ticket_template(template: String) -> Result<(), ServerFnError> {
-    if template.trim().is_empty() {
-        return Err(ServerFnError::new(
-            "The template is empty. Use Restore default to start over.",
-        ));
-    }
-    printing
-        .check_template(template.clone())
-        .await
-        .map_err(server_error)?;
-    store
-        .set_ticket_template((template != DEFAULT_TEMPLATE).then_some(template.as_str()))
-        .await
-        .map_err(server_error)
+    printing.save_template(template).await.map_err(server_error)
 }
 
 /// The sample ticket with `template`, as a PNG data URL.
@@ -204,7 +183,7 @@ pub async fn test_print_ticket(template: String) -> Result<(), ServerFnError> {
     printing.test_print(template).await.map_err(server_error)
 }
 
-/// Empties the ticket and print job records, for a new contest.
+/// Empties the ticket, print job and first solve records, for a new contest.
 #[post("/api/settings/new-contest", tracker: Extension<Arc<Tracker>>)]
 pub async fn start_new_contest() -> Result<(), ServerFnError> {
     tracker.start_new_contest().await.map_err(server_error)

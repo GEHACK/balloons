@@ -84,7 +84,7 @@ impl Toasts {
 
     fn push(self, kind: Kind, message: String) -> u64 {
         let (mut list, mut next_id) = (self.list, self.next_id);
-        let id = next_id();
+        let id = *next_id.peek();
         next_id += 1;
         list.push(Toast { id, kind, message });
         id

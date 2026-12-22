@@ -1,5 +1,5 @@
-//! Server entry point: starts the tracker and the print queue, then serves
-//! the app.
+//! Server entry point: starts the tracker, the event feed and the print
+//! queue, then serves the app.
 
 use crate::{login, webhook};
 use anyhow::Context;

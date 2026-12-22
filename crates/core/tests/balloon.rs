@@ -38,6 +38,37 @@ fn ids(balloons: &[Balloon]) -> Vec<u32> {
     balloons.iter().map(|b| b.id).collect()
 }
 
+fn text_on(rgb: &str) -> &'static str {
+    let mut b = dj_balloon(1, "41", "41: Team", "A");
+    b.contest_problem.rgb = rgb.to_string();
+    balloon::from_domjudge(vec![b], &[], &filters(&[]))[0].text_color()
+}
+
+#[test]
+fn text_is_black_on_bright_and_white_on_dark() {
+    assert_eq!(text_on("#ffffff"), "black");
+    assert_eq!(text_on("#ffff00"), "black");
+    assert_eq!(text_on("#000000"), "white");
+    assert_eq!(text_on("#0000ff"), "white");
+}
+
+#[test]
+fn text_color_switches_above_luminance_150() {
+    // Grey levels: luminance equals the level, and only > 150 turns black.
+    assert_eq!(text_on("#969696"), "white");
+    assert_eq!(text_on("#979797"), "black");
+}
+
+#[test]
+fn text_color_reads_unreadable_channels_as_zero() {
+    // Without `#`, every channel shifts by one digit and the last is cut off.
+    assert_eq!(text_on("ffffff"), "black");
+    assert_eq!(text_on("#fff"), "white");
+    assert_eq!(text_on("#zzzzzz"), "white");
+    assert_eq!(text_on("#ffffzz"), "black");
+    assert_eq!(text_on(""), "white");
+}
+
 #[test]
 fn converts_all_fields() {
     let mut b = dj_balloon(7, "41", "41: Team DOMjudge", "B");

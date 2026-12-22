@@ -125,3 +125,93 @@ fn check_compiles_the_map_variant_too() {
 fn check_accepts_the_built_in_template() {
     Renderer::new().check(DEFAULT_TEMPLATE, 576).unwrap();
 }
+
+/// Renders `body` as a custom template on a 10 mm tall page. A template that
+/// fails (a failed `assert`) falls back to the tall built-in one, so a short
+/// PNG proves every assertion in `body` held.
+fn assert_template_holds(body: &str, ticket: &TicketData, width: u16) {
+    let template = format!(
+        "#set page(width: float(sys.inputs.page_width_mm) * 1mm, height: 10mm)\n#let i = sys.inputs\n{body}\nok"
+    );
+    let png = Renderer::new()
+        .render(ticket, width, Some(&template))
+        .unwrap();
+    // 10 mm is 80 dots; the built-in ticket is taller than wide.
+    assert!(png_size(&png).1 < 100, "the template's assertions failed");
+}
+
+#[test]
+fn a_custom_template_gets_the_ticket_in_its_inputs() {
+    let ticket = TicketData {
+        solved: vec![
+            ("A".into(), true),
+            ("B".into(), false),
+            ("C".into(), true),
+            ("D".into(), false),
+        ],
+        ..ticket()
+    };
+    assert_template_holds(
+        r#"#assert.eq(i.datetime, "01-12-2026 14:02")
+#assert.eq(i.ticket_id, "42")
+#assert.eq(i.problem, "C")
+#assert.eq(i.team_name, "Eindhoven University of Technology")
+#assert.eq(i.location, "1.23")
+#assert.eq(i.first_solve, "false")
+#assert.eq(i.balloons, "A,B,C,D")
+#assert.eq(i.delivered, "A,C")
+#assert.eq(i.in_delivery, "B,D")
+#assert(not ("map" in i))"#,
+        &ticket,
+        576,
+    );
+}
+
+#[test]
+fn a_custom_template_gets_an_empty_location_and_the_map_when_there_is_one() {
+    let ticket = TicketData {
+        location: None,
+        first_solve: true,
+        map: Some(b"map bytes".to_vec()),
+        ..ticket()
+    };
+    assert_template_holds(
+        r#"#assert.eq(i.location, "")
+#assert.eq(i.first_solve, "true")
+#assert.eq(i.map, bytes("map bytes"))"#,
+        &ticket,
+        576,
+    );
+}
+
+#[test]
+fn a_custom_template_gets_the_print_head_width_in_millimetres() {
+    // 203 dots per inch: 576 dots are 72.07 mm and 384 dots 48.05 mm.
+    for (width, mm) in [(576, 72.07), (384, 48.05)] {
+        assert_template_holds(
+            &format!("#assert(calc.abs(float(i.page_width_mm) - {mm}) < 0.01)"),
+            &ticket(),
+            width,
+        );
+    }
+}
+
+#[test]
+fn check_renders_the_map_variant_without_a_location() {
+    // The map variant is the only one with a map and must have no location.
+    let template = "#if \"map\" in sys.inputs { assert.eq(sys.inputs.location, \"\") }\nok";
+
+    Renderer::new().check(template, 576).unwrap();
+}
+
+#[test]
+fn unpainted_paper_prints_white() {
+    let blank = "#set page(width: 20mm, height: 10mm)\nok";
+    let white = "#set page(width: 20mm, height: 10mm, fill: white)\nok";
+    let renderer = Renderer::new();
+
+    let blank = renderer.render(&ticket(), 576, Some(blank)).unwrap();
+    let white = renderer.render(&ticket(), 576, Some(white)).unwrap();
+
+    assert_eq!(blank, white);
+}

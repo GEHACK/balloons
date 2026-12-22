@@ -1,7 +1,7 @@
-use crate::components::{GroupPicker, Header, ui, use_toasts};
+use crate::components::{GroupPicker, Header, Toasts, ui, use_toasts};
 use crate::{Route, api};
-use bode_core::map::MapUrl;
-use bode_core::settings::{DomjudgeConnection, GroupFilters, PrinterSettings};
+use bode_core::map::{MapSettings, MapUrl};
+use bode_core::settings::{DomjudgeConnection, GroupFilters, PrinterSettings, TicketTemplate};
 use dioxus::prelude::*;
 
 #[component]
@@ -25,57 +25,67 @@ pub fn Settings() -> Element {
         }
         main { class: "mx-auto flex max-w-xl flex-col gap-4 px-6 py-8",
             h1 { class: "text-xl font-bold", "Settings" }
-            match current() {
-                Some(Ok(current)) => rsx! {
-                    DomjudgeForm { current, connection_saved }
-                },
-                Some(Err(e)) => load_error("settings", &e),
-                None => rsx! {},
-            }
-            match filters() {
-                Some(Ok(current)) => rsx! {
-                    GroupFiltersForm { current, connection_saved }
-                },
-                Some(Err(e)) => load_error("group filters", &e),
-                None => rsx! {},
-            }
-            match printer() {
-                Some(Ok(current)) => rsx! {
-                    PrinterForm { current }
-                },
-                Some(Err(e)) => load_error("printer settings", &e),
-                None => rsx! {},
-            }
-            match map() {
-                Some(Ok((enabled, url))) => rsx! {
-                    MapForm { enabled, url }
-                },
-                Some(Err(e)) => load_error("map setting", &e),
-                None => rsx! {},
-            }
-            match ticket_template() {
-                Some(Ok((current, default))) => rsx! {
-                    TicketTemplateForm { current, default }
-                },
-                Some(Err(e)) => load_error("ticket template", &e),
-                None => rsx! {},
-            }
+            {loaded("settings", current(), |current| rsx! {
+                DomjudgeForm { current, connection_saved }
+            })}
+            {loaded("group filters", filters(), |current| rsx! {
+                GroupFiltersForm { current, connection_saved }
+            })}
+            {loaded("printer settings", printer(), |current| rsx! {
+                PrinterForm { current }
+            })}
+            {loaded("map setting", map(), |current| rsx! {
+                MapForm { current }
+            })}
+            {loaded("ticket template", ticket_template(), |TicketTemplate { current, default }| rsx! {
+                TicketTemplateForm { current, default }
+            })}
             NewContest {}
-            match print_jobs() {
-                Some(Ok(enabled)) => rsx! {
-                    PrintJobsForm { enabled }
-                },
-                Some(Err(e)) => load_error("print job settings", &e),
-                None => rsx! {},
-            }
+            {loaded("print job settings", print_jobs(), |enabled| rsx! {
+                PrintJobsForm { enabled }
+            })}
         }
     }
 }
 
-fn load_error(what: &str, e: &ServerFnError) -> Element {
-    let message = api::error_message(e);
-    rsx! {
-        p { class: "text-bad-fg", "Can't load the {what}: {message}" }
+/// A form once its settings have loaded, a message if they failed, nothing while loading.
+fn loaded<T>(
+    what: &str,
+    value: Option<Result<T, ServerFnError>>,
+    form: impl FnOnce(T) -> Element,
+) -> Element {
+    match value {
+        Some(Ok(value)) => form(value),
+        Some(Err(e)) => {
+            let message = api::error_message(&e);
+            rsx! {
+                p { class: "text-bad-fg", "Can't load the {what}: {message}" }
+            }
+        }
+        None => rsx! {},
+    }
+}
+
+/// Runs a form's save call with its `saving` flag up, then toasts `done` or the
+/// error. Returns whether it succeeded.
+async fn save_setting(
+    mut saving: Signal<bool>,
+    toasts: Toasts,
+    done: &str,
+    call: impl Future<Output = Result<(), ServerFnError>>,
+) -> bool {
+    saving.set(true);
+    let result = call.await;
+    saving.set(false);
+    match result {
+        Ok(()) => {
+            toasts.info(done);
+            true
+        }
+        Err(e) => {
+            toasts.error(api::error_message(&e));
+            false
+        }
     }
 }
 
@@ -106,34 +116,30 @@ fn DomjudgeForm(current: Option<DomjudgeConnection>, mut connection_saved: Signa
     let mut user = use_signal(|| initial.user.clone());
     let mut contest_id = use_signal(|| initial.contest_id.clone());
     let mut password = use_signal(String::new);
-    let mut saving = use_signal(|| false);
+    let saving = use_signal(|| false);
 
     let save = move |event: FormEvent| async move {
         event.prevent_default();
-        let connection = DomjudgeConnection {
+        let connection = match (DomjudgeConnection {
             base_url: base_url(),
             user: user(),
             contest_id: contest_id(),
-        }
-        .normalized();
-        if let Err(problem) = connection.validate() {
-            toasts.error(problem);
-            return;
-        }
-        saving.set(true);
+        })
+        .parse()
+        {
+            Ok(connection) => connection,
+            Err(problem) => {
+                toasts.error(problem);
+                return;
+            }
+        };
         let new_password = Some(password()).filter(|p| !p.is_empty());
-        match api::set_domjudge_connection(connection, new_password).await {
-            Ok(()) => {
-                password.set(String::new());
-                connection_saved += 1;
-                configured.set(true);
-                toasts.info("DOMjudge connection saved.");
-            }
-            Err(e) => {
-                toasts.error(api::error_message(&e));
-            }
+        let call = api::set_domjudge_connection(connection, new_password);
+        if save_setting(saving, toasts, "DOMjudge connection saved.", call).await {
+            password.set(String::new());
+            connection_saved += 1;
+            configured.set(true);
         }
-        saving.set(false);
     };
 
     rsx! {
@@ -202,26 +208,25 @@ fn PrinterForm(current: PrinterSettings) -> Element {
     let mut address = use_signal(|| current.address.clone());
     let mut width_dots = use_signal(|| current.width_dots);
     let mut auto_print = use_signal(|| current.auto_print);
-    let mut saving = use_signal(|| false);
+    let saving = use_signal(|| false);
 
     let save = move |event: FormEvent| async move {
         event.prevent_default();
-        let settings = PrinterSettings {
+        let settings = match (PrinterSettings {
             address: address(),
             width_dots: width_dots(),
             auto_print: auto_print(),
-        }
-        .normalized();
-        if let Err(problem) = settings.validate() {
-            toasts.error(problem);
-            return;
-        }
-        saving.set(true);
-        match api::set_printer_settings(settings).await {
-            Ok(()) => toasts.info("Printer settings saved."),
-            Err(e) => toasts.error(api::error_message(&e)),
+        })
+        .parse()
+        {
+            Ok(settings) => settings,
+            Err(problem) => {
+                toasts.error(problem);
+                return;
+            }
         };
-        saving.set(false);
+        let call = api::set_printer_settings(settings);
+        save_setting(saving, toasts, "Printer settings saved.", call).await;
     };
 
     rsx! {
@@ -271,16 +276,12 @@ fn PrinterForm(current: PrinterSettings) -> Element {
 fn PrintJobsForm(enabled: bool) -> Element {
     let toasts = use_toasts();
     let mut enabled = use_signal(|| enabled);
-    let mut saving = use_signal(|| false);
+    let saving = use_signal(|| false);
 
     let save = move |event: FormEvent| async move {
         event.prevent_default();
-        saving.set(true);
-        match api::set_print_jobs_enabled(enabled()).await {
-            Ok(()) => toasts.info("Print job settings saved."),
-            Err(e) => toasts.error(api::error_message(&e)),
-        };
-        saving.set(false);
+        let call = api::set_print_jobs_enabled(enabled());
+        save_setting(saving, toasts, "Print job settings saved.", call).await;
     };
 
     rsx! {
@@ -304,7 +305,7 @@ fn PrintJobsForm(enabled: bool) -> Element {
     }
 }
 
-/// Forgets tickets and print jobs. Asks twice, because it can't be undone.
+/// Forgets tickets, print jobs and first solves. Asks twice, because it can't be undone.
 #[component]
 fn NewContest() -> Element {
     let toasts = use_toasts();
@@ -365,7 +366,7 @@ fn GroupFiltersForm(current: GroupFilters, connection_saved: Signal<u32>) -> Ele
         connection_saved();
         api::domjudge_groups()
     });
-    let mut saving = use_signal(|| false);
+    let saving = use_signal(|| false);
 
     let save = move |event: FormEvent| async move {
         event.prevent_default();
@@ -373,12 +374,8 @@ fn GroupFiltersForm(current: GroupFilters, connection_saved: Signal<u32>) -> Ele
             hidden: hidden().into_iter().collect(),
             no_first_solve: no_first_solve().into_iter().collect(),
         };
-        saving.set(true);
-        match api::set_group_filters(filters).await {
-            Ok(()) => toasts.info("Group filters saved."),
-            Err(e) => toasts.error(api::error_message(&e)),
-        };
-        saving.set(false);
+        let call = api::set_group_filters(filters);
+        save_setting(saving, toasts, "Group filters saved.", call).await;
     };
 
     let (list, problem) = match &*groups.read() {
@@ -441,25 +438,23 @@ fn PickerField(label: String, hint: String, children: Element) -> Element {
 
 /// Where the map on a ticket comes from.
 #[component]
-fn MapForm(enabled: bool, url: MapUrl) -> Element {
+fn MapForm(current: MapSettings) -> Element {
     let toasts = use_toasts();
-    let mut enabled = use_signal(|| enabled);
-    let mut url = use_signal(|| url.0.clone());
-    let mut saving = use_signal(|| false);
+    let mut enabled = use_signal(|| current.enabled);
+    let mut url = use_signal(|| current.url.0.clone());
+    let saving = use_signal(|| false);
 
     let save = move |event: FormEvent| async move {
         event.prevent_default();
-        let map = MapUrl(url()).normalized();
-        if let Err(problem) = map.validate() {
-            toasts.error(problem);
-            return;
-        }
-        saving.set(true);
-        match api::set_map_settings(enabled(), map).await {
-            Ok(()) => toasts.info("Map setting saved."),
-            Err(e) => toasts.error(api::error_message(&e)),
+        let map = match MapUrl(url()).parse() {
+            Ok(map) => map,
+            Err(problem) => {
+                toasts.error(problem);
+                return;
+            }
         };
-        saving.set(false);
+        let call = api::set_map_settings(enabled(), map);
+        save_setting(saving, toasts, "Map setting saved.", call).await;
     };
 
     rsx! {

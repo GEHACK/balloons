@@ -33,6 +33,19 @@ impl Balloon {
     pub fn submitted_within(&self, now: f64, window: f64) -> bool {
         self.submitted_at.is_none_or(|at| now - at <= window)
     }
+
+    /// Black or white, whichever reads better on the `#rrggbb` problem colour.
+    /// A channel that can't be read counts as 0.
+    pub fn text_color(&self) -> &'static str {
+        let rgb = &self.problem_rgb;
+        let channel = |i: usize| {
+            rgb.get(i..i + 2)
+                .and_then(|hex| u8::from_str_radix(hex, 16).ok())
+                .map_or(0.0, f32::from)
+        };
+        let luminance = 0.299 * channel(1) + 0.587 * channel(3) + 0.114 * channel(5);
+        if luminance > 150.0 { "black" } else { "white" }
+    }
 }
 
 /// Where the balloon's printed ticket stands.

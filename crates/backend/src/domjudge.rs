@@ -31,8 +31,7 @@ impl Config {
         password: Option<String>,
         current: Option<&Config>,
     ) -> anyhow::Result<Config> {
-        let connection = connection.normalized();
-        connection.validate().map_err(anyhow::Error::msg)?;
+        let connection = connection.parse().map_err(anyhow::Error::msg)?;
         let password = match password.filter(|p| !p.is_empty()) {
             Some(new) => new,
             None => {

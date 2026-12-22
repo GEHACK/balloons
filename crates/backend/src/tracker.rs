@@ -17,7 +17,8 @@ use tokio::sync::{Notify, watch};
 use tokio_stream::wrappers::WatchStream;
 
 /// How often to refresh without a trigger. Only a safety net: the triggers
-/// (event feed, deliveries, print jobs) are the fast path.
+/// (event feed, deliveries, saving the connection or group filters, a new
+/// contest) are the fast path.
 const REFRESH_INTERVAL: Duration = Duration::from_secs(5);
 
 /// The pause after every refresh, so a burst of events costs one refresh per
@@ -85,7 +86,7 @@ impl Tracker {
             let refreshing = self.refreshing.lock().await;
             let (mut new, held) = refresh(&self.store).await;
             self.held.lock().unwrap().extend(held);
-            apply_tickets(&mut new.balloons, &self.tickets().await);
+            new.apply_tickets(&self.tickets().await);
             new.print_jobs = match self.print_jobs().await {
                 Ok(jobs) => jobs,
                 Err(e) => {
@@ -99,8 +100,9 @@ impl Tracker {
         }
     }
 
-    /// Forgets every ticket and print job, for a new contest on a DOMjudge
-    /// that reuses balloon ids. Balloons then count as new again.
+    /// Forgets every ticket, print job and first solve (see
+    /// [`Store::clear_contest`]), for a new contest on a DOMjudge that reuses
+    /// balloon ids. Balloons then count as new again.
     pub async fn start_new_contest(&self) -> anyhow::Result<()> {
         let _refreshing = self.refreshing.lock().await;
         self.store.clear_contest().await?;
@@ -146,7 +148,7 @@ impl Tracker {
         }
         let tickets = HashMap::from([(balloon_id, Ticket::Printing)]);
         self.sender
-            .send_if_modified(|current| apply_tickets(&mut current.balloons, &tickets));
+            .send_if_modified(|current| current.apply_tickets(&tickets));
         true
     }
 
@@ -155,7 +157,7 @@ impl Tracker {
         self.printing.lock().unwrap().remove(&balloon_id);
         let tickets = self.tickets().await;
         self.sender
-            .send_if_modified(|current| apply_tickets(&mut current.balloons, &tickets));
+            .send_if_modified(|current| current.apply_tickets(&tickets));
     }
 
     /// Publishes the stored print jobs now, without waiting for a refresh.
@@ -192,21 +194,6 @@ impl Tracker {
         }
         tickets
     }
-}
-
-/// Sets each balloon's ticket from `tickets`; reports whether any changed.
-/// Balloons missing from `tickets` keep their state.
-fn apply_tickets(balloons: &mut [Balloon], tickets: &HashMap<u32, Ticket>) -> bool {
-    let mut changed = false;
-    for balloon in balloons {
-        if let Some(ticket) = tickets.get(&balloon.id)
-            && balloon.ticket != *ticket
-        {
-            balloon.ticket = ticket.clone();
-            changed = true;
-        }
-    }
-    changed
 }
 
 /// Fetches everything once, with the ids of the balloons held back for their

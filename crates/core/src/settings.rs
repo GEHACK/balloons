@@ -14,23 +14,25 @@ pub struct DomjudgeConnection {
 }
 
 impl DomjudgeConnection {
-    /// Trims whitespace, and the trailing `/` of the URL.
-    pub fn normalized(self) -> Self {
-        DomjudgeConnection {
+    /// Trims whitespace, and the trailing `/` of the URL; else the first
+    /// problem a person has to fix, worded for the settings page.
+    pub fn parse(self) -> Result<Self, String> {
+        let connection = DomjudgeConnection {
             base_url: self.base_url.trim().trim_end_matches('/').to_string(),
             user: self.user.trim().to_string(),
             contest_id: self.contest_id.trim().to_string(),
-        }
+        };
+        connection.validate()?;
+        Ok(connection)
     }
 
-    /// The first problem a person has to fix, worded for the settings page.
-    pub fn validate(&self) -> Result<(), String> {
+    fn validate(&self) -> Result<(), String> {
         let fields = [
             ("URL", &self.base_url),
             ("username", &self.user),
             ("contest id", &self.contest_id),
         ];
-        if let Some((name, _)) = fields.iter().find(|(_, value)| value.trim().is_empty()) {
+        if let Some((name, _)) = fields.iter().find(|(_, value)| value.is_empty()) {
             return Err(format!("The {name} is empty."));
         }
         if !self.base_url.starts_with("http://") && !self.base_url.starts_with("https://") {
@@ -46,7 +48,8 @@ impl DomjudgeConnection {
 pub struct GroupFilters {
     /// Balloons of these groups aren't shown at all, nor printed.
     pub hidden: HashSet<String>,
-    /// Solves of these groups never count as first solve.
+    /// Solves of these groups never count as first solve. Hidden groups are
+    /// excluded from first solve too.
     pub no_first_solve: HashSet<String>,
 }
 
@@ -64,6 +67,14 @@ impl GroupFilters {
             no_first_solve: clean(self.no_first_solve),
         }
     }
+}
+
+/// The Typst template tickets print with, and the built-in one (for Restore
+/// default).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TicketTemplate {
+    pub current: String,
+    pub default: String,
 }
 
 /// The ESC/POS printer every ticket goes to.
@@ -91,15 +102,18 @@ impl Default for PrinterSettings {
 }
 
 impl PrinterSettings {
-    pub fn normalized(self) -> Self {
-        PrinterSettings {
+    /// Trims the address; else the first problem a person has to fix, worded
+    /// for the settings page.
+    pub fn parse(self) -> Result<Self, String> {
+        let settings = PrinterSettings {
             address: self.address.trim().to_string(),
             ..self
-        }
+        };
+        settings.validate()?;
+        Ok(settings)
     }
 
-    /// The first problem a person has to fix, worded for the settings page.
-    pub fn validate(&self) -> Result<(), String> {
+    fn validate(&self) -> Result<(), String> {
         if self.auto_print && self.address.is_empty() {
             return Err("Set the printer address before turning on automatic printing.".into());
         }

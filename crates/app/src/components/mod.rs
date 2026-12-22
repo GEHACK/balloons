@@ -11,4 +11,4 @@ pub use group_picker::GroupPicker;
 pub use header::{Header, StationToggles, StatusDot};
 pub use print_job_card::{PrintJobCard, PrintJobCircle};
 pub use scan_box::ScanBox;
-pub use toast::{ToastHost, use_toasts};
+pub use toast::{ToastHost, Toasts, use_toasts};

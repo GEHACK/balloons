@@ -5,10 +5,12 @@ use crate::clock::now;
 use crate::maps::Maps;
 use crate::printer::print_png;
 use crate::store::Store;
-use crate::ticket::{Renderer, TicketData};
+use crate::ticket::{DEFAULT_TEMPLATE, Renderer, TicketData};
 use crate::tracker::Tracker;
 use anyhow::Context;
 use bode_core::balloon::Balloon;
+use bode_core::map::MapSettings;
+use bode_core::settings::TicketTemplate;
 use bode_core::snapshot::DomjudgeStatus;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -40,6 +42,9 @@ pub struct Printing {
     renderer: Arc<Renderer>,
     maps: Maps,
     queue: mpsc::UnboundedSender<u32>,
+    /// The printer takes one connection at a time: queued tickets and test
+    /// prints wait for their turn.
+    printer: tokio::sync::Mutex<()>,
 }
 
 impl Printing {
@@ -52,6 +57,7 @@ impl Printing {
             renderer: Arc::new(Renderer::new()),
             maps: Maps::new(),
             queue,
+            printer: tokio::sync::Mutex::new(()),
         };
         (printing, receiver)
     }
@@ -133,8 +139,11 @@ impl Printing {
     /// can't be fetched: a ticket without a map beats no ticket.
     async fn map(&self, balloon: &Balloon) -> Option<Vec<u8>> {
         let template = match self.store.map_settings().await {
-            Ok((true, template)) => template,
-            Ok((false, _)) => return None,
+            Ok(MapSettings {
+                enabled: true,
+                url: template,
+            }) => template,
+            Ok(_) => return None,
             Err(e) => {
                 eprintln!("reading the map setting: {e}");
                 return None;
@@ -153,6 +162,29 @@ impl Printing {
         }
     }
 
+    /// The ticket template in use: the built-in one until a custom one is saved.
+    pub async fn template(&self) -> anyhow::Result<TicketTemplate> {
+        let current = self.store.ticket_template().await?;
+        Ok(TicketTemplate {
+            current: current.unwrap_or_else(|| DEFAULT_TEMPLATE.to_string()),
+            default: DEFAULT_TEMPLATE.to_string(),
+        })
+    }
+
+    /// Refuses a template that is empty or doesn't compile. The built-in text
+    /// is stored as no custom template, so a newer Bode's template applies.
+    pub async fn save_template(&self, template: String) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            !template.trim().is_empty(),
+            "The template is empty. Use Restore default to start over."
+        );
+        self.check_template(template.clone()).await?;
+        self.store
+            .set_ticket_template((template != DEFAULT_TEMPLATE).then_some(template.as_str()))
+            .await?;
+        Ok(())
+    }
+
     /// The sample ticket rendered with `template` at the printer's paper
     /// width; an error if it doesn't compile.
     pub async fn check_template(&self, template: String) -> anyhow::Result<Vec<u8>> {
@@ -167,8 +199,7 @@ impl Printing {
     }
 
     /// Prints the sample ticket with `template` once, straight away rather
-    /// than through the queue.
-    // shortcut: bypasses the queue, so it can race a ticket being printed; route it through the queue if printers garble concurrent jobs.
+    /// than through the queue, as soon as the printer is free.
     pub async fn test_print(&self, template: String) -> anyhow::Result<()> {
         let png = self.check_template(template).await?;
         let settings = self
@@ -185,13 +216,13 @@ impl Printing {
         png: &Arc<Vec<u8>>,
     ) -> anyhow::Result<()> {
         let (settings, png) = (settings.clone(), png.clone());
+        let _turn = self.printer.lock().await;
         tokio::task::spawn_blocking(move || print_png(&settings, &png)).await?
     }
 
-    /// With automatic printing on, queues every balloon Bode hasn't seen yet
-    /// and that was submitted recently: a balloon that shows up late (a
-    /// DOMjudge setting changed, another contest) is a new balloon for Bode,
-    /// but not a new solve.
+    /// With automatic printing on, queues the balloons [`to_print`] picks: a
+    /// balloon that shows up late (a DOMjudge setting changed, another contest)
+    /// is a new balloon for Bode, but not a new solve.
     async fn print_new_balloons(self: Arc<Self>) {
         let mut updates = self.tracker.updates();
         while let Some(snapshot) = updates.next().await {
@@ -225,7 +256,8 @@ impl Printing {
 /// before) that were submitted within `AUTO_PRINT_WINDOW` of `now`, or were
 /// `held` for their problem's first solve, or are that first solve, however
 /// long ago: judging that takes long is how a hold comes about, and the first
-/// solve is the one whose judging held the rest. At most one per problem.
+/// solve is the one whose judging held the rest; there is at most one first
+/// solve per problem.
 /// A delivered balloon never needs a ticket, e.g. one handed out while Bode
 /// was down.
 pub fn to_print(balloons: &[Balloon], new: &[u32], now: f64, held: &HashSet<u32>) -> Vec<u32> {

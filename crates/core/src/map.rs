@@ -6,22 +6,32 @@ use serde::{Deserialize, Serialize};
 /// The placeholders a map URL may hold.
 pub const PLACEHOLDERS: [&str; 2] = ["{team_id}", "{location}"];
 
+/// Whether tickets get a map, and the URL they get it from.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MapSettings {
+    pub enabled: bool,
+    pub url: MapUrl,
+}
+
 /// A URL with placeholders, e.g.
 /// `https://loom.gehack.nl/api/map-image?team_id={team_id}`. Empty: no maps.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct MapUrl(pub String);
 
 impl MapUrl {
-    pub fn normalized(self) -> Self {
-        MapUrl(self.0.trim().to_string())
+    /// The trimmed URL, or the first problem a person has to fix, worded for
+    /// the settings page.
+    pub fn parse(self) -> Result<Self, String> {
+        let url = MapUrl(self.0.trim().to_string());
+        url.validate()?;
+        Ok(url)
     }
 
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 
-    /// The first problem a person has to fix, worded for the settings page.
-    pub fn validate(&self) -> Result<(), String> {
+    fn validate(&self) -> Result<(), String> {
         if self.is_empty() {
             return Ok(());
         }
