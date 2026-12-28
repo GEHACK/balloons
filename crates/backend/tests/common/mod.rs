@@ -1,16 +1,17 @@
 // Every test crate compiles this module alone and uses only part of it.
 #![allow(dead_code)]
 
-use bode_backend::{domjudge::Config, store::Store};
+use bode_backend::{domjudge::Config, store::Store, tracker::Tracker};
 use serde_json::json;
 use std::{
     sync::{Arc, Mutex},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tempfile::{TempDir, tempdir};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
+    time::{sleep, timeout},
 };
 
 /// A store on an empty database in a temporary directory. Keep the `TempDir`
@@ -21,6 +22,26 @@ pub async fn fresh_store() -> (Store, TempDir) {
         .await
         .expect("Opening db failed");
     (store, tempdir)
+}
+
+/// Polls until `check` is true. Panics with `what` after 20 seconds.
+pub async fn wait_for(what: &str, mut check: impl AsyncFnMut() -> bool) {
+    let waiting = async {
+        while !check().await {
+            sleep(Duration::from_millis(50)).await;
+        }
+    };
+    timeout(Duration::from_secs(20), waiting)
+        .await
+        .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
+}
+
+/// Lets several refreshes go by.
+pub async fn refresh_a_few_times(tracker: &Tracker) {
+    for _ in 0..3 {
+        tracker.trigger_refresh();
+        sleep(Duration::from_millis(600)).await;
+    }
 }
 
 /// Connection settings for a DOMjudge at `base_url` (contest `demo`).

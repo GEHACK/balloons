@@ -5,14 +5,14 @@ mod common;
 
 use bode_backend::{printing::Printing, store::Store, tracker::Tracker};
 use bode_core::{balloon::Ticket, map::MapUrl, settings::PrinterSettings};
-use common::{FakeBalloon, FakeDomjudge, FakePrinter, config, fresh_store};
+use common::{FakeBalloon, FakeDomjudge, FakePrinter, config, fresh_store, wait_for};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::Instant;
 
 /// A ticket that is the map when there is one, so a map shows in the size.
 const MAP_TEMPLATE: &str = r#"
@@ -55,17 +55,6 @@ async fn bode_with(address: Option<String>) -> Bode {
         printing,
         printer,
     }
-}
-
-async fn wait_for(what: &str, mut check: impl AsyncFnMut() -> bool) {
-    let waiting = async {
-        while !check().await {
-            sleep(Duration::from_millis(50)).await;
-        }
-    };
-    timeout(Duration::from_secs(20), waiting)
-        .await
-        .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
 }
 
 /// The address of a port nothing listens on.
