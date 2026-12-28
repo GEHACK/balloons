@@ -52,6 +52,18 @@ pub fn Balloons() -> Element {
         });
     };
 
+    // One after another, so they queue in balloon order.
+    let print_all = move |ids: Vec<u32>| {
+        spawn(async move {
+            for id in ids {
+                if let Err(e) = api::print_ticket(id).await {
+                    toasts.error(api::error_message(&e));
+                    break;
+                }
+            }
+        });
+    };
+
     // A ticket that just failed gets a toast; the card keeps showing it.
     // `None` until the first snapshot, so old failures don't pop up.
     let mut failed = use_signal(|| None::<HashSet<u32>>);
@@ -113,6 +125,12 @@ pub fn Balloons() -> Element {
 
     let mut balloons = snapshot.balloons.clone();
     balloons.sort_by_key(|b| b.id);
+    // A delivered balloon needs no ticket.
+    let failed_tickets: Vec<u32> = balloons
+        .iter()
+        .filter(|b| !b.done && matches!(b.ticket, Ticket::Failed(_)))
+        .map(|b| b.id)
+        .collect();
     let mut jobs = snapshot.print_jobs.clone().unwrap_or_default();
     jobs.sort_by_key(|j| j.id);
 
@@ -191,6 +209,19 @@ pub fn Balloons() -> Element {
                 status: snapshot.status.clone(),
                 frozen: snapshot.frozen,
                 held: snapshot.held_problems.clone(),
+            }
+            if kinds.contains(&Kind::Balloons) && !failed_tickets.is_empty() {
+                Banner { tone: Tone::Bad,
+                    div { class: "flex items-center justify-between gap-4",
+                        "Tickets that failed to print: {failed_tickets.len()}"
+                        button {
+                            class: ui::BUTTON,
+                            r#type: "button",
+                            onclick: move |_| print_all(failed_tickets.clone()),
+                            "Reprint all failed"
+                        }
+                    }
+                }
             }
             ScanBox {
                 balloons: snapshot.balloons.clone(),
