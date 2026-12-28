@@ -10,39 +10,12 @@ use bode_core::{
     settings::{GroupFilters, PrinterSettings},
     snapshot::{DomjudgeStatus, Snapshot},
 };
-use common::{FakeBalloon, FakeDomjudge, config, fresh_store};
-use std::{
-    collections::HashSet,
-    sync::{Arc, Mutex},
-    time::Duration,
+use common::{
+    FakeBalloon, FakeDomjudge, FakePrinter, config, fresh_store, refresh_a_few_times, wait_for,
 };
-use tokio::{
-    io::AsyncReadExt,
-    net::TcpListener,
-    time::{sleep, timeout},
-};
+use std::{collections::HashSet, sync::Arc, time::Duration};
+use tokio::time::timeout;
 use tokio_stream::StreamExt;
-
-type Received = Arc<Mutex<Vec<Vec<u8>>>>;
-
-async fn wait_for<F: Future<Output = bool>>(what: &str, mut check: impl FnMut() -> F) {
-    let waiting = async {
-        while !check().await {
-            sleep(Duration::from_millis(50)).await;
-        }
-    };
-    timeout(Duration::from_secs(20), waiting)
-        .await
-        .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
-}
-
-/// Lets several refreshes go by.
-async fn refresh_a_few_times(tracker: &Tracker) {
-    for _ in 0..3 {
-        tracker.trigger_refresh();
-        sleep(Duration::from_millis(600)).await;
-    }
-}
 
 fn ticket_of(snapshot: &Snapshot, id: u32) -> Ticket {
     snapshot
@@ -147,25 +120,6 @@ async fn the_snapshot_shows_a_ticket_printing_then_how_it_ended() {
     );
 }
 
-/// A fake printer: its address, and the bytes of every connection it got.
-async fn fake_printer() -> (String, Received) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap().to_string();
-    let received = Received::default();
-    let sink = received.clone();
-    tokio::spawn(async move {
-        while let Ok((mut socket, _)) = listener.accept().await {
-            let sink = sink.clone();
-            tokio::spawn(async move {
-                let mut bytes = Vec::new();
-                let _ = socket.read_to_end(&mut bytes).await;
-                sink.lock().unwrap().push(bytes);
-            });
-        }
-    });
-    (address, received)
-}
-
 /// Problem `p`: t3 submitted first and isn't judged, t1 and t2 solved it.
 const T3_BEFORE_T1_AND_T2: &str = r#"[{"id":"s0","team_id":"t3","problem_id":"p","time":"2026-12-19T09:58:00.000+01:00"},
     {"id":"s1","team_id":"t1","problem_id":"p","time":"2026-12-19T10:00:00.000+01:00"},
@@ -191,9 +145,9 @@ async fn balloons_held_for_the_first_solve_all_print_when_released_however_old()
         .set_domjudge_config(&config(fake.url()))
         .await
         .unwrap();
-    let (address, received) = fake_printer().await;
+    let printer = FakePrinter::start().await;
     let settings = PrinterSettings {
-        address,
+        address: printer.address.clone(),
         width_dots: 384,
         auto_print: true,
     };
@@ -223,7 +177,7 @@ async fn balloons_held_for_the_first_solve_all_print_when_released_however_old()
             .all(|id| matches!(tickets.get(id), Some(Ticket::Printed(_))))
     })
     .await;
-    assert_eq!(received.lock().unwrap().len(), 2, "one ticket each");
+    assert_eq!(printer.received().len(), 2, "one ticket each");
     let snapshot = tracker.snapshot();
     assert!(
         snapshot

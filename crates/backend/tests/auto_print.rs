@@ -5,16 +5,12 @@ mod common;
 
 use bode_backend::{printing::Printing, store::Store, tracker::Tracker};
 use bode_core::{balloon::Ticket, settings::PrinterSettings, snapshot::DomjudgeStatus};
-use common::{FakeBalloon, FakeDomjudge, config, fresh_store};
+use common::{
+    FakeBalloon, FakeDomjudge, FakePrinter, config, fresh_store, refresh_a_few_times, wait_for,
+};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::Arc;
 use tempfile::TempDir;
-use tokio::io::AsyncReadExt;
-use tokio::net::TcpListener;
-use tokio::time::{sleep, timeout};
-
-type Received = Arc<Mutex<Vec<Vec<u8>>>>;
 
 /// A fake DOMjudge with one balloon of team `t1`, submitted `age` seconds ago.
 /// The test can change the judgements while it runs.
@@ -28,25 +24,6 @@ async fn fake_domjudge(done: bool, age: u64, submissions: &str, judgements: &str
     fake
 }
 
-/// A fake printer: its address, and the bytes of every connection it got.
-async fn fake_printer() -> (String, Received) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap().to_string();
-    let received = Received::default();
-    let sink = received.clone();
-    tokio::spawn(async move {
-        while let Ok((mut socket, _)) = listener.accept().await {
-            let sink = sink.clone();
-            tokio::spawn(async move {
-                let mut bytes = Vec::new();
-                let _ = socket.read_to_end(&mut bytes).await;
-                sink.lock().unwrap().push(bytes);
-            });
-        }
-    });
-    (address, received)
-}
-
 /// Bode with automatic printing on or off, tracker and print queue running.
 async fn run_bode(
     done: bool,
@@ -54,16 +31,16 @@ async fn run_bode(
     submissions: &str,
     judgements: &str,
     auto_print: bool,
-) -> (Store, TempDir, Arc<Tracker>, Received, FakeDomjudge) {
+) -> (Store, TempDir, Arc<Tracker>, FakePrinter, FakeDomjudge) {
     let (store, dir) = fresh_store().await;
     let fake = fake_domjudge(done, age, submissions, judgements).await;
     store
         .set_domjudge_config(&config(fake.url()))
         .await
         .unwrap();
-    let (address, received) = fake_printer().await;
+    let printer = FakePrinter::start().await;
     let settings = PrinterSettings {
-        address,
+        address: printer.address.clone(),
         width_dots: 384,
         auto_print,
     };
@@ -74,31 +51,12 @@ async fn run_bode(
     tokio::spawn(async move { runner.run().await });
     let (printing, queue) = Printing::new(store.clone(), tracker.clone());
     tokio::spawn(Arc::new(printing).run(queue));
-    (store, dir, tracker, received, fake)
-}
-
-async fn wait_for<F: Future<Output = bool>>(what: &str, mut check: impl FnMut() -> F) {
-    let waiting = async {
-        while !check().await {
-            sleep(Duration::from_millis(50)).await;
-        }
-    };
-    timeout(Duration::from_secs(20), waiting)
-        .await
-        .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
-}
-
-/// Lets several refreshes go by.
-async fn refresh_a_few_times(tracker: &Tracker) {
-    for _ in 0..3 {
-        tracker.trigger_refresh();
-        sleep(Duration::from_millis(600)).await;
-    }
+    (store, dir, tracker, printer, fake)
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_recent_balloon_prints_once() {
-    let (store, _dir, tracker, received, _fake) = run_bode(false, 0, "[]", "[]", true).await;
+    let (store, _dir, tracker, printer, _fake) = run_bode(false, 0, "[]", "[]", true).await;
 
     wait_for("the ticket to be printed", || async {
         matches!(
@@ -110,7 +68,7 @@ async fn a_new_recent_balloon_prints_once() {
     refresh_a_few_times(&tracker).await;
 
     {
-        let received = received.lock().unwrap();
+        let received = printer.received();
         assert_eq!(received.len(), 1, "one ticket, not one per refresh");
         assert!(received[0].windows(3).any(|w| w == b"\x1dv0"), "no image");
     }
@@ -131,7 +89,7 @@ const T1_AFTER_T3: &str = r#"[{"id":"s0","team_id":"t3","problem_id":"p","time":
 #[tokio::test(flavor = "multi_thread")]
 async fn a_balloon_held_for_the_first_solve_prints_when_released_however_old() {
     // Submitted an hour ago: far outside the five minutes of the window.
-    let (store, _dir, tracker, received, fake) = run_bode(
+    let (store, _dir, tracker, printer, fake) = run_bode(
         false,
         3600,
         T1_AFTER_T3,
@@ -141,7 +99,7 @@ async fn a_balloon_held_for_the_first_solve_prints_when_released_however_old() {
     .await;
 
     refresh_a_few_times(&tracker).await;
-    assert!(received.lock().unwrap().is_empty(), "printed while held");
+    assert!(printer.received().is_empty(), "printed while held");
     assert!(store.tickets().await.unwrap().is_empty(), "seen while held");
 
     // t3's submission is judged wrong: t1's is the first solve.
@@ -161,7 +119,7 @@ async fn a_balloon_held_for_the_first_solve_prints_when_released_however_old() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_delivered_balloon_prints_nothing() {
-    let (store, _dir, tracker, received, _fake) = run_bode(true, 0, "[]", "[]", true).await;
+    let (store, _dir, tracker, printer, _fake) = run_bode(true, 0, "[]", "[]", true).await;
 
     // Seen means the auto-printer has looked at it and decided.
     wait_for("the balloon to be seen", || async {
@@ -170,14 +128,14 @@ async fn a_delivered_balloon_prints_nothing() {
     .await;
     refresh_a_few_times(&tracker).await;
 
-    assert!(received.lock().unwrap().is_empty());
+    assert!(printer.received().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_old_balloon_that_is_neither_held_nor_the_first_solve_is_not_printed() {
     // Submitted an hour ago, and team t2 solved the problem before it: not
     // held, not the first solve, outside the five minutes.
-    let (store, _dir, tracker, received, _fake) = run_bode(
+    let (store, _dir, tracker, printer, _fake) = run_bode(
         false,
         3600,
         r#"[{"id":"s0","team_id":"t2","problem_id":"p","time":"2026-12-19T09:59:00.000+01:00"},
@@ -195,13 +153,13 @@ async fn an_old_balloon_that_is_neither_held_nor_the_first_solve_is_not_printed(
     .await;
     refresh_a_few_times(&tracker).await;
 
-    assert!(received.lock().unwrap().is_empty());
+    assert!(printer.received().is_empty());
     assert_eq!(store.tickets().await.unwrap()[&1], Ticket::NotPrinted);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn with_automatic_printing_off_nothing_prints_and_nothing_is_seen() {
-    let (store, _dir, tracker, received, _fake) = run_bode(false, 0, "[]", "[]", false).await;
+    let (store, _dir, tracker, printer, _fake) = run_bode(false, 0, "[]", "[]", false).await;
 
     wait_for("the balloon to show up", || async {
         !tracker.snapshot().balloons.is_empty()
@@ -209,13 +167,13 @@ async fn with_automatic_printing_off_nothing_prints_and_nothing_is_seen() {
     .await;
     refresh_a_few_times(&tracker).await;
 
-    assert!(received.lock().unwrap().is_empty());
+    assert!(printer.received().is_empty());
     assert!(store.tickets().await.unwrap().is_empty(), "seen while off");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_contest_prints_reused_ids_and_nothing_twice() {
-    let (store, _dir, tracker, received, fake) = run_bode(false, 0, "[]", "[]", true).await;
+    let (store, _dir, tracker, printer, fake) = run_bode(false, 0, "[]", "[]", true).await;
     wait_for("the ticket to be printed", || async {
         matches!(
             store.tickets().await.unwrap().get(&1),
@@ -228,13 +186,13 @@ async fn a_new_contest_prints_reused_ids_and_nothing_twice() {
     // Clicked while the old contest is still connected.
     tracker.start_new_contest().await.unwrap();
     refresh_a_few_times(&tracker).await;
-    assert_eq!(received.lock().unwrap().len(), 1, "printed again");
+    assert_eq!(printer.received().len(), 1, "printed again");
 
     // The same id with another submit time: the next contest's balloon.
     fake.balloon(FakeBalloon::new(1, "t1").age(60));
     tracker.trigger_refresh();
     wait_for("the reused id to be printed", || async {
-        received.lock().unwrap().len() == 2
+        printer.received().len() == 2
     })
     .await;
 }
