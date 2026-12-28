@@ -78,6 +78,8 @@ impl Tracker {
     /// wake when the snapshot actually changes. Never returns: spawn it.
     pub async fn run(&self) -> ! {
         let mut interval = tokio::time::interval(REFRESH_INTERVAL);
+        // Ticks missed during a slow refresh must not pile up into a burst afterwards.
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! {
                 _ = interval.tick() => {}
