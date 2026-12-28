@@ -61,7 +61,7 @@ The DOMjudge connection, group filters, printer, ticket map and print jobs are s
 | `RUNNER_PASSWORD` | required | Password for the balloons page only. Must differ from the admin password |
 | `STATE_DB` | `bode.db` | SQLite file holding ticket state, print jobs and settings |
 
-Bode refuses to start without both passwords. Runners and admins log in on a page of their own and stay logged in for a week; **Log out** in the header ends it. Bode serves plain HTTP, so on a shared network put a TLS reverse proxy in front, and have it pass the original `Host` header on (nginx: `proxy_set_header Host $host;`): Bode refuses the login form when `Host` and the browser's origin differ.
+Bode refuses to start without both passwords. Runners and admins log in on a page of their own and stay logged in for a week; **Log out** in the header ends it. Bode serves plain HTTP, so on a shared network put a TLS reverse proxy in front, and have it pass the original `Host` header on (nginx: `proxy_set_header Host $http_host;`): Bode refuses the login form when `Host` and the browser's origin differ.
 
 ## Tickets
 
