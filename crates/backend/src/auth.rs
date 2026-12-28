@@ -49,6 +49,10 @@ fn same(a: &[u8], b: &[u8]) -> bool {
 
 /// The role a request path needs; `None` for public paths.
 pub fn required_role(path: &str) -> Option<Role> {
+    // Dioxus decodes `/%73ettings` to `/settings`; no path of Bode's own needs an escape.
+    if path.contains('%') {
+        return Some(Role::Admin);
+    }
     let under = |prefix: &str| {
         path.strip_prefix(prefix)
             .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))

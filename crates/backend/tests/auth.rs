@@ -39,6 +39,8 @@ fn paths_need_the_right_role() {
     for admin in [
         "/settings",
         "/settings/",
+        "/%73ettings",
+        "/settings%2F",
         "/api/settings/printer",
         "/api/domjudge/groups",
     ] {
