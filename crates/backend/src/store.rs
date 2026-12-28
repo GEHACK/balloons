@@ -132,7 +132,7 @@ impl Store {
     pub async fn set_printer_settings(
         &self,
         settings: &PrinterSettings,
-        shown: &[u32],
+        shown: &[(u32, Option<f64>)],
     ) -> Result<(), sqlx::Error> {
         if settings.auto_print && !self.printer_settings().await?.auto_print {
             self.mark_seen(shown).await?;
@@ -213,14 +213,65 @@ impl Store {
         Ok(())
     }
 
-    /// Deletes every ticket, print job and first solve. Print job ids keep
-    /// counting up, so an old cover sheet can't deliver a new job.
+    /// Forgets what belongs to another contest, told apart by submit time:
+    /// DOMjudge reuses balloon ids after a reset. `balloons` holds the id and
+    /// submit time of every balloon DOMjudge lists. A ticket without a time
+    /// yet gets the listed one.
+    pub async fn forget_other_contest(
+        &self,
+        balloons: &HashMap<u32, f64>,
+    ) -> Result<(), sqlx::Error> {
+        let rows =
+            sqlx::query!(r#"SELECT balloon_id AS "balloon_id: u32", submitted_at FROM tickets"#)
+                .fetch_all(&self.pool)
+                .await?;
+        // One changed time among unchanged ones is no new contest. In a block,
+        // because an iterator alive across an await makes the future not `Send`.
+        let other_contest = {
+            let mut same = rows
+                .iter()
+                .filter_map(|row| Some(row.submitted_at? == *balloons.get(&row.balloon_id)?))
+                .peekable();
+            same.peek().is_some() && !same.any(|same| same)
+        };
+
+        let mut tx = self.pool.begin().await?;
+        for row in &rows {
+            match (row.submitted_at, balloons.get(&row.balloon_id)) {
+                (None, Some(time)) => {
+                    sqlx::query!(
+                        "UPDATE tickets SET submitted_at = ? WHERE balloon_id = ?",
+                        time,
+                        row.balloon_id,
+                    )
+                    .execute(&mut *tx)
+                    .await?;
+                }
+                (Some(stored), listed) if listed.map_or(other_contest, |&time| time != stored) => {
+                    sqlx::query!("DELETE FROM tickets WHERE balloon_id = ?", row.balloon_id)
+                        .execute(&mut *tx)
+                        .await?;
+                }
+                _ => {}
+            }
+        }
+        if other_contest {
+            sqlx::query!("DELETE FROM first_solves")
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await
+    }
+
+    /// Deletes every print job, first solve and ticket without a submit time;
+    /// [`Store::forget_other_contest`] recognises the other tickets by itself.
+    /// Print job ids keep counting up, so an old cover sheet can't deliver a new job.
     pub async fn clear_contest(&self) -> Result<(), sqlx::Error> {
         let mut tx = self.pool.begin().await?;
         sqlx::query!("DELETE FROM first_solves")
             .execute(&mut *tx)
             .await?;
-        sqlx::query!("DELETE FROM tickets")
+        sqlx::query!("DELETE FROM tickets WHERE submitted_at IS NULL")
             .execute(&mut *tx)
             .await?;
         sqlx::query!("DELETE FROM print_jobs")
@@ -229,33 +280,53 @@ impl Store {
         tx.commit().await
     }
 
-    /// Gives these balloons a row, and returns the ones that had none. Opens
-    /// a write transaction only when some have none: it runs on every refresh.
-    /// Besides new balloons, hidden ones and the shown ones when automatic
-    /// printing is switched on get a row too, so they never print later.
-    pub async fn mark_seen(&self, balloon_ids: &[u32]) -> Result<Vec<u32>, sqlx::Error> {
-        let known = self.tickets().await?;
-        let unknown: Vec<u32> = balloon_ids
+    /// Gives these balloons (id and submit time) a row, and returns the ids
+    /// that had none. A row without a time gets it: without one, a later
+    /// contest's balloon with that id can't be told apart. Opens a write
+    /// transaction only when there is something to write: it runs on every
+    /// refresh. Besides new balloons, hidden ones, printed ones and the shown
+    /// ones when automatic printing is switched on get a row too.
+    pub async fn mark_seen(
+        &self,
+        balloons: &[(u32, Option<f64>)],
+    ) -> Result<Vec<u32>, sqlx::Error> {
+        let rows = sqlx::query!(
+            r#"SELECT balloon_id AS "balloon_id: u32", submitted_at IS NOT NULL AS "timed: bool"
+               FROM tickets"#
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let timed: HashMap<u32, bool> = rows.iter().map(|r| (r.balloon_id, r.timed)).collect();
+        let stale: Vec<(u32, Option<f64>)> = balloons
             .iter()
             .copied()
-            .filter(|id| !known.contains_key(id))
+            .filter(|(id, time)| timed.get(id).is_none_or(|&timed| !timed && time.is_some()))
             .collect();
-        if unknown.is_empty() {
-            return Ok(unknown);
+        if stale.is_empty() {
+            return Ok(Vec::new());
         }
         let mut tx = self.pool.begin().await?;
         let mut new = Vec::new();
         // The insert still decides what is new: another task may have won the race.
-        for id in unknown {
+        for (id, time) in stale {
             let inserted = sqlx::query!(
-                "INSERT INTO tickets (balloon_id) VALUES (?) ON CONFLICT DO NOTHING",
-                id
+                "INSERT INTO tickets (balloon_id, submitted_at) VALUES (?, ?) ON CONFLICT DO NOTHING",
+                id,
+                time
             )
             .execute(&mut *tx)
             .await?
             .rows_affected();
             if inserted > 0 {
                 new.push(id);
+            } else {
+                sqlx::query!(
+                    "UPDATE tickets SET submitted_at = ? WHERE balloon_id = ? AND submitted_at IS NULL",
+                    time,
+                    id
+                )
+                .execute(&mut *tx)
+                .await?;
             }
         }
         tx.commit().await?;

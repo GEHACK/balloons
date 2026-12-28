@@ -305,7 +305,7 @@ fn PrintJobsForm(enabled: bool) -> Element {
     }
 }
 
-/// Forgets tickets, print jobs and first solves. Asks twice, because it can't be undone.
+/// Forgets print jobs and first solves. Asks twice, because it can't be undone.
 #[component]
 fn NewContest() -> Element {
     let toasts = use_toasts();
@@ -330,10 +330,9 @@ fn NewContest() -> Element {
         div { class: "flex flex-col gap-3 p-4 {ui::PANEL}",
             h2 { class: "text-lg font-semibold", "New contest" }
             p { class: "text-sm text-muted",
-                "Bode remembers which balloons it has seen and printed, and every print job. A DOMjudge that is "
-                "reset or replaced reuses balloon ids, so start a new contest first: otherwise its balloons "
-                "count as seen and don't print automatically. This empties both lists; balloons submitted in "
-                "the last five minutes print again if automatic printing is on."
+                "Empties the print job list and forgets the first solves. Do this once DOMjudge has been reset, "
+                "or Bode is connected to the new one. Balloons need nothing: Bode tells a new contest's balloons "
+                "apart by their submit time, even when DOMjudge reuses their ids."
             }
             button {
                 class: ui::BUTTON,
@@ -341,7 +340,7 @@ fn NewContest() -> Element {
                 disabled: working(),
                 onclick: reset,
                 if confirming() {
-                    "Click again to forget everything"
+                    "Click again to confirm"
                 } else {
                     "Start a new contest"
                 }

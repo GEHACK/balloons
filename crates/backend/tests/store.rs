@@ -1,6 +1,6 @@
 mod common;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use bode_backend::domjudge::Config;
 use bode_backend::store::Store;
@@ -84,6 +84,11 @@ async fn maps_start_on_without_a_url_and_round_trip() {
     );
 }
 
+/// Balloons without a readable submit time, for `mark_seen`.
+fn unknown_times<const N: usize>(ids: [u32; N]) -> [(u32, Option<f64>); N] {
+    ids.map(|id| (id, None))
+}
+
 fn groups(ids: &[&str]) -> HashSet<String> {
     ids.iter().map(|id| id.to_string()).collect()
 }
@@ -153,22 +158,40 @@ async fn turning_auto_print_on_marks_the_shown_balloons_as_seen() {
         auto_print: true,
         ..off.clone()
     };
-    store.set_printer_settings(&off, &[1]).await.unwrap();
-    assert_eq!(store.mark_seen(&[1]).await.unwrap(), vec![1]);
+    store
+        .set_printer_settings(&off, &unknown_times([1]))
+        .await
+        .unwrap();
+    assert_eq!(store.mark_seen(&unknown_times([1])).await.unwrap(), vec![1]);
 
-    store.set_printer_settings(&on, &[2]).await.unwrap();
-    assert_eq!(store.mark_seen(&[2, 3]).await.unwrap(), vec![3]);
+    store
+        .set_printer_settings(&on, &unknown_times([2]))
+        .await
+        .unwrap();
+    assert_eq!(
+        store.mark_seen(&unknown_times([2, 3])).await.unwrap(),
+        vec![3]
+    );
 
     // Saving while it is already on leaves new balloons alone.
-    store.set_printer_settings(&on, &[4]).await.unwrap();
-    assert_eq!(store.mark_seen(&[4]).await.unwrap(), vec![4]);
+    store
+        .set_printer_settings(&on, &unknown_times([4]))
+        .await
+        .unwrap();
+    assert_eq!(store.mark_seen(&unknown_times([4])).await.unwrap(), vec![4]);
 }
 
 #[tokio::test]
 async fn mark_seen_returns_only_new_balloons() {
     let (store, _dir) = fresh_store().await;
-    assert_eq!(store.mark_seen(&[1, 2]).await.unwrap(), vec![1, 2]);
-    assert_eq!(store.mark_seen(&[2, 3]).await.unwrap(), vec![3]);
+    assert_eq!(
+        store.mark_seen(&unknown_times([1, 2])).await.unwrap(),
+        vec![1, 2]
+    );
+    assert_eq!(
+        store.mark_seen(&unknown_times([2, 3])).await.unwrap(),
+        vec![3]
+    );
     let tickets = store.tickets().await.unwrap();
     assert_eq!(tickets.get(&3), Some(&Ticket::NotPrinted));
 }
@@ -207,7 +230,7 @@ async fn a_first_solve_never_moves_and_is_forgotten_with_the_contest_or_filters(
     store.set_domjudge_config(&sample_config()).await.unwrap();
     record(&store, "p", "t1").await;
     record(&store, "p", "t2").await;
-    let expected = std::collections::HashMap::from([("p".to_string(), "t1".to_string())]);
+    let expected = HashMap::from([("p".to_string(), "t1".to_string())]);
     assert_eq!(store.first_solves().await.unwrap(), expected);
 
     store.clear_contest().await.unwrap();
@@ -289,9 +312,13 @@ async fn record(store: &Store, problem: &str, team: &str) {
 }
 
 #[tokio::test]
-async fn clear_contest_forgets_tickets_and_print_jobs_but_not_job_ids() {
+async fn clear_contest_forgets_print_jobs_but_not_job_ids_or_known_tickets() {
     let (store, _dir) = fresh_store().await;
-    store.mark_seen(&[1, 2]).await.unwrap();
+    store.mark_seen(&unknown_times([1, 2])).await.unwrap();
+    store
+        .forget_other_contest(&HashMap::from([(1, 10.0)]))
+        .await
+        .unwrap();
     let old = store
         .add_print_job(Some("Team"), None, "2026-01-01 10:00:00")
         .await
@@ -299,14 +326,75 @@ async fn clear_contest_forgets_tickets_and_print_jobs_but_not_job_ids() {
 
     store.clear_contest().await.unwrap();
 
-    assert!(store.tickets().await.unwrap().is_empty());
     assert!(store.print_jobs().await.unwrap().is_empty());
-    assert_eq!(store.mark_seen(&[1]).await.unwrap(), [1]);
+    assert_eq!(store.mark_seen(&unknown_times([1, 2])).await.unwrap(), [2]);
     let new = store
         .add_print_job(None, None, "2026-01-02 10:00:00")
         .await
         .unwrap();
     assert!(new > old);
+}
+
+#[tokio::test]
+async fn a_reused_balloon_id_forgets_the_other_contest() {
+    let (store, _dir) = fresh_store().await;
+    store.set_domjudge_config(&sample_config()).await.unwrap();
+    store.mark_seen(&unknown_times([1, 2, 3])).await.unwrap();
+    let listed = HashMap::from([(1, 10.0), (2, 20.0), (3, 30.0)]);
+    store.forget_other_contest(&listed).await.unwrap();
+    record(&store, "p", "t1").await;
+
+    store.forget_other_contest(&listed).await.unwrap();
+    assert_eq!(store.tickets().await.unwrap().len(), 3);
+    assert_eq!(store.first_solves().await.unwrap().len(), 1);
+
+    store
+        .forget_other_contest(&HashMap::from([(1, 99.0)]))
+        .await
+        .unwrap();
+    assert!(store.tickets().await.unwrap().is_empty());
+    assert!(store.first_solves().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn one_changed_submit_time_forgets_only_that_ticket() {
+    let (store, _dir) = fresh_store().await;
+    store.set_domjudge_config(&sample_config()).await.unwrap();
+    store.mark_seen(&unknown_times([1, 2])).await.unwrap();
+    store
+        .forget_other_contest(&HashMap::from([(1, 10.0), (2, 20.0)]))
+        .await
+        .unwrap();
+    record(&store, "p", "t1").await;
+
+    store
+        .forget_other_contest(&HashMap::from([(1, 10.0), (2, 99.0)]))
+        .await
+        .unwrap();
+    let tickets = store.tickets().await.unwrap();
+    assert_eq!(tickets.keys().collect::<Vec<_>>(), [&1]);
+    assert_eq!(store.first_solves().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn balloons_shown_when_auto_print_turns_on_know_their_submit_time() {
+    let (store, _dir) = fresh_store().await;
+    // Balloon 2 already has a row without a time, as a queued ticket does.
+    store.record_failed(2, "queued").await.unwrap();
+    let on = PrinterSettings {
+        auto_print: true,
+        ..Default::default()
+    };
+    let shown = [(1, Some(10.0)), (2, Some(20.0))];
+    store.set_printer_settings(&on, &shown).await.unwrap();
+
+    // The next contest's balloons, before any refresh listed the old ones.
+    store
+        .forget_other_contest(&HashMap::from([(1, 99.0), (2, 98.0)]))
+        .await
+        .unwrap();
+    let next = [(1, Some(99.0)), (2, Some(98.0))];
+    assert_eq!(store.mark_seen(&next).await.unwrap(), [1, 2]);
 }
 
 #[tokio::test]

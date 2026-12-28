@@ -4,8 +4,9 @@
 mod common;
 
 use bode_backend::{printing::Printing, store::Store, tracker::Tracker};
-use bode_core::{balloon::Ticket, settings::PrinterSettings};
+use bode_core::{balloon::Ticket, settings::PrinterSettings, snapshot::DomjudgeStatus};
 use common::{FakeBalloon, FakeDomjudge, config, fresh_store};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tempfile::TempDir;
@@ -210,4 +211,71 @@ async fn with_automatic_printing_off_nothing_prints_and_nothing_is_seen() {
 
     assert!(received.lock().unwrap().is_empty());
     assert!(store.tickets().await.unwrap().is_empty(), "seen while off");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_contest_prints_reused_ids_and_nothing_twice() {
+    let (store, _dir, tracker, received, fake) = run_bode(false, 0, "[]", "[]", true).await;
+    wait_for("the ticket to be printed", || async {
+        matches!(
+            store.tickets().await.unwrap().get(&1),
+            Some(Ticket::Printed(_))
+        )
+    })
+    .await;
+    refresh_a_few_times(&tracker).await;
+
+    // Clicked while the old contest is still connected.
+    tracker.start_new_contest().await.unwrap();
+    refresh_a_few_times(&tracker).await;
+    assert_eq!(received.lock().unwrap().len(), 1, "printed again");
+
+    // The same id with another submit time: the next contest's balloon.
+    fake.balloon(FakeBalloon::new(1, "t1").age(60));
+    tracker.trigger_refresh();
+    wait_for("the reused id to be printed", || async {
+        received.lock().unwrap().len() == 2
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_manually_printed_ticket_knows_its_submit_time() {
+    let (store, _dir, tracker, _received, _fake) = run_bode(false, 0, "[]", "[]", false).await;
+    wait_for("the balloon to show up", || async {
+        !tracker.snapshot().balloons.is_empty()
+    })
+    .await;
+    // DOMjudge goes down: no refresh can fill in the time afterwards.
+    store
+        .set_domjudge_config(&config("http://127.0.0.1:1"))
+        .await
+        .unwrap();
+    tracker.trigger_refresh();
+    wait_for("the refresh that can't connect", || async {
+        matches!(tracker.snapshot().status, DomjudgeStatus::Error(_))
+    })
+    .await;
+
+    // Our own queue, to print as the Print button does.
+    let (printing, _) = Printing::new(store.clone(), tracker.clone());
+    let (queue, receiver) = tokio::sync::mpsc::unbounded_channel();
+    let running = tokio::spawn(Arc::new(printing).run(receiver));
+    queue.send(1).unwrap();
+    wait_for("the ticket to be printed", || async {
+        matches!(
+            store.tickets().await.unwrap().get(&1),
+            Some(Ticket::Printed(_))
+        )
+    })
+    .await;
+
+    // Another contest's balloon with the same id.
+    store
+        .forget_other_contest(&HashMap::from([(1, 1.0)]))
+        .await
+        .unwrap();
+    assert!(!store.tickets().await.unwrap().contains_key(&1));
+    // Before `queue` drops, which `run` takes for impossible.
+    running.abort();
 }

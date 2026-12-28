@@ -182,7 +182,7 @@ async fn refresh_hides_filtered_balloons_and_records_them_as_seen() {
         HashMap::from([("p".to_string(), "t1".to_string())])
     );
     // The hidden balloon counts as seen, the shown one is left for printing.
-    assert_eq!(store.mark_seen(&[1, 2]).await.unwrap(), [1]);
+    assert_eq!(store.mark_seen(&[(1, None), (2, None)]).await.unwrap(), [1]);
 }
 
 const T1_AFTER_T3: &str = r#"[{"id":"s0","team_id":"t3","problem_id":"p","time":"2026-12-19T09:59:00.000+01:00"},
@@ -201,7 +201,7 @@ async fn refresh_holds_balloons_until_the_first_solve_is_certain() {
     assert_eq!(snapshot.held_problems, ["A"]);
     assert!(store.first_solves().await.unwrap().is_empty());
     // The held balloon isn't recorded as seen, so it prints once released.
-    assert_eq!(store.mark_seen(&[1, 2]).await.unwrap(), [1]);
+    assert_eq!(store.mark_seen(&[(1, None), (2, None)]).await.unwrap(), [1]);
 }
 
 #[tokio::test]

@@ -54,6 +54,7 @@ impl Tracker {
     }
 
     /// Balloons that were held back at some point since Bode started.
+    // shortcut: an automatically detected reset doesn't clear it, so a reused held id may print although old; clear it if that ever matters.
     pub fn held(&self) -> HashSet<u32> {
         self.held.lock().unwrap().clone()
     }
@@ -100,9 +101,8 @@ impl Tracker {
         }
     }
 
-    /// Forgets every ticket, print job and first solve (see
-    /// [`Store::clear_contest`]), for a new contest on a DOMjudge that reuses
-    /// balloon ids. Balloons then count as new again.
+    /// Forgets print jobs, first solves, held balloons and tickets without a
+    /// submit time (see [`Store::clear_contest`]), for a new contest.
     pub async fn start_new_contest(&self) -> anyhow::Result<()> {
         let _refreshing = self.refreshing.lock().await;
         self.store.clear_contest().await?;
@@ -314,14 +314,23 @@ async fn fetch(store: &Store) -> anyhow::Result<Option<(Snapshot, Vec<u32>)>> {
         .group_filters()
         .await
         .context("reading group filters")?;
+    let submit_times: HashMap<u32, f64> = balloons_from_dj
+        .iter()
+        .filter_map(|b| Some((b.balloon_id, b.time.parse().ok()?)))
+        .collect();
+    store
+        .forget_other_contest(&submit_times)
+        .await
+        .context("forgetting another contest's tickets")?;
     let all_ids: Vec<u32> = balloons_from_dj.iter().map(|b| b.balloon_id).collect();
     let mut balloons = from_domjudge(balloons_from_dj, &teams, &filters);
     // Hidden balloons count as seen, so automatic printing skips them after
     // their group is shown again.
     let shown: HashSet<u32> = balloons.iter().map(|b| b.id).collect();
-    let hidden: Vec<u32> = all_ids
+    let hidden: Vec<(u32, Option<f64>)> = all_ids
         .into_iter()
         .filter(|id| !shown.contains(id))
+        .map(|id| (id, submit_times.get(&id).copied()))
         .collect();
     if !hidden.is_empty() {
         store

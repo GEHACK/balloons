@@ -132,9 +132,14 @@ pub async fn printer_settings() -> Result<PrinterSettings, ServerFnError> {
 #[post("/api/settings/printer", store: Extension<Store>, tracker: Extension<Arc<Tracker>>)]
 pub async fn set_printer_settings(settings: PrinterSettings) -> Result<(), ServerFnError> {
     let settings = settings.parse().map_err(ServerFnError::new)?;
-    let ids: Vec<u32> = tracker.snapshot().balloons.iter().map(|b| b.id).collect();
+    let shown: Vec<_> = tracker
+        .snapshot()
+        .balloons
+        .iter()
+        .map(|b| (b.id, b.submitted_at))
+        .collect();
     store
-        .set_printer_settings(&settings, &ids)
+        .set_printer_settings(&settings, &shown)
         .await
         .map_err(server_error)
 }
@@ -183,7 +188,8 @@ pub async fn test_print_ticket(template: String) -> Result<(), ServerFnError> {
     printing.test_print(template).await.map_err(server_error)
 }
 
-/// Empties the ticket, print job and first solve records, for a new contest.
+/// Forgets print jobs, first solves, held balloons and tickets without a submit
+/// time, for a new contest.
 #[post("/api/settings/new-contest", tracker: Extension<Arc<Tracker>>)]
 pub async fn start_new_contest() -> Result<(), ServerFnError> {
     tracker.start_new_contest().await.map_err(server_error)

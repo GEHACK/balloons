@@ -75,7 +75,19 @@ impl Printing {
         tokio::spawn(self.clone().print_new_balloons());
         loop {
             let balloon_id = receiver.recv().await.expect("the sender lives in self");
+            // Read before printing: the list may hold another contest by then.
+            let submitted_at = self
+                .tracker
+                .snapshot()
+                .balloons
+                .iter()
+                .find(|b| b.id == balloon_id)
+                .and_then(|b| b.submitted_at);
             let result = self.print_with_retries(balloon_id).await;
+            // Before the outcome, so a recorded ticket always has its time.
+            if let Err(e) = self.store.mark_seen(&[(balloon_id, submitted_at)]).await {
+                eprintln!("recording the submit time of balloon {balloon_id}: {e}");
+            }
             let recorded = match result {
                 Ok(()) => {
                     self.store
@@ -237,8 +249,12 @@ impl Printing {
                     continue;
                 }
             }
-            let ids: Vec<u32> = snapshot.balloons.iter().map(|b| b.id).collect();
-            let new = match self.store.mark_seen(&ids).await {
+            let seen: Vec<_> = snapshot
+                .balloons
+                .iter()
+                .map(|b| (b.id, b.submitted_at))
+                .collect();
+            let new = match self.store.mark_seen(&seen).await {
                 Ok(new) => new,
                 Err(e) => {
                     eprintln!("recording seen balloons: {e}");
