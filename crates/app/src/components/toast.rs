@@ -120,11 +120,13 @@ fn ToastView(toast: Toast, toasts: Toasts) -> Element {
         Kind::Info | Kind::Error => ("✕", "Dismiss"),
     };
     let id = toast.id;
+    let pending = toast.kind == Kind::Cancelable;
 
     rsx! {
         div {
             class: "pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-lg border px-4 py-3 text-sm shadow-lg {colors}",
             role: if toast.kind == Kind::Error { "alert" } else { "status" },
+            "data-pending": "{pending}",
             span { class: "flex-1", "{toast.message}" }
             button {
                 class: "rounded px-2 py-1 font-semibold underline-offset-2 hover:underline",

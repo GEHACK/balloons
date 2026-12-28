@@ -23,8 +23,9 @@ const SHOW_FOR: Duration = Duration::from_secs(5);
 
 /// Keeps the scanner typing into the box without stealing focus from buttons
 /// or fields: focus returns to the box when nothing else has it, and a
-/// character typed outside a text field is moved into the box. Installed once;
-/// does nothing on pages without the box.
+/// character typed outside a text field is moved into the box. Also asks before
+/// a page load while a delivery or undo is pending (`data-pending`). Installed
+/// once; the focus handling does nothing on pages without the box.
 const KEEP_FOCUS: &str = r#"
 if (!window.bodeScanFocus) {
     window.bodeScanFocus = true;
@@ -45,6 +46,10 @@ if (!window.bodeScanFocus) {
         b.focus();
         b.value += e.key;
         b.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    // A page load would drop a delivery or undo that still waits: let the browser ask.
+    window.addEventListener("beforeunload", (e) => {
+        if (document.querySelector('[data-pending="true"]')) e.preventDefault();
     });
 }
 "#;
@@ -85,7 +90,7 @@ pub fn ScanBox(balloons: Vec<Balloon>, print_jobs: Option<Vec<PrintJob>>) -> Ele
         document::eval(KEEP_FOCUS);
     });
 
-    // Leaving the page mid-countdown delivers at once rather than dropping it.
+    // Leaving by an in-app link delivers at once rather than dropping it; for a page load, see KEEP_FOCUS.
     use_drop({
         let pending = pending.clone();
         move || {
@@ -253,11 +258,19 @@ fn ScanPanel(outcome: Outcome, on_close: EventHandler, on_retry: EventHandler) -
         Outcome::Delivery { .. } => ("border-ok-line bg-ok-bg text-ok-fg", "status"),
         Outcome::AlreadyDelivered(_) => ("border-warn-line bg-warn-bg text-warn-fg", "alert"),
     };
+    let pending = matches!(
+        outcome,
+        Outcome::Delivery {
+            state: Delivery::Countdown(_) | Delivery::Sending,
+            ..
+        }
+    );
 
     rsx! {
         div {
             class: "flex items-center gap-4 rounded-lg border px-4 py-3 {colors}",
             role,
+            "data-pending": "{pending}",
             match outcome {
                 Outcome::Delivery { item, state } => {
                     let (title, detail) = match &state {
