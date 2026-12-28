@@ -185,11 +185,14 @@ impl Tracker {
     /// Stored ticket states, with printing ones on top. On a database error
     /// every ticket shows as not printed rather than stopping the refresh.
     async fn tickets(&self) -> HashMap<u32, Ticket> {
+        // A print may start or finish during the read: overlay the ids from
+        // before and after it, or its restart marker shows as a failure.
+        let before = self.printing.lock().unwrap().clone();
         let mut tickets = self.store.tickets().await.unwrap_or_else(|e| {
             eprintln!("reading tickets: {e}");
             HashMap::new()
         });
-        for &id in self.printing.lock().unwrap().iter() {
+        for &id in before.iter().chain(self.printing.lock().unwrap().iter()) {
             tickets.insert(id, Ticket::Printing);
         }
         tickets

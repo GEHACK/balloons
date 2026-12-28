@@ -207,7 +207,7 @@ async fn print_ticket(map: Option<(&'static str, Vec<u8>)>, enabled: bool) -> (V
     let printing = Arc::new(printing);
     tokio::spawn(printing.clone().run(queue));
 
-    printing.print(1);
+    printing.print(1).await;
     wait_for("the ticket to be printed", async || {
         matches!(
             store.tickets().await.unwrap().get(&1),
@@ -262,15 +262,38 @@ async fn a_bad_printer_address_fails_the_ticket_without_retrying() {
         tokio::spawn(printing.clone().run(queue));
 
         let started = Instant::now();
-        printing.print(1);
+        printing.print(1).await;
         wait_for("the ticket to fail", async || {
             matches!(
                 bode.store.tickets().await.unwrap().get(&1),
-                Some(Ticket::Failed(_))
+                Some(Ticket::Failed(e)) if e.contains("rinter address")
             )
         })
         .await;
         assert!(started.elapsed() < Duration::from_secs(3), "{address:?}");
         assert!(bode.printer.received().is_empty());
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_ticket_still_queued_when_bode_restarts_shows_as_failed() {
+    let (store, _dir) = fresh_store().await;
+    let (tracker, _fake) = tracker_with_a_balloon(&store).await;
+    // `run` is never spawned: the ticket stays queued.
+    let (printing, _queue) = Printing::new(store.clone(), tracker.clone());
+    printing.print(1).await;
+    assert_eq!(tracker.snapshot().balloons[0].ticket, Ticket::Printing);
+
+    let restarted = Arc::new(Tracker::new(store.clone()));
+    let runner = restarted.clone();
+    tokio::spawn(async move { runner.run().await });
+    wait_for("the balloon to show up again", async || {
+        !restarted.snapshot().balloons.is_empty()
+    })
+    .await;
+    let ticket = restarted.snapshot().balloons[0].ticket.clone();
+    assert!(
+        matches!(&ticket, Ticket::Failed(e) if e.contains("restarted")),
+        "{ticket:?}"
+    );
 }

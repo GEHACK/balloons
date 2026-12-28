@@ -192,8 +192,11 @@ pub async fn start_new_contest() -> Result<(), ServerFnError> {
 /// Queues the balloon's ticket: a first print or a reprint.
 #[post("/api/balloons/print", printing: Extension<Arc<Printing>>)]
 pub async fn print_ticket(balloon_id: u32) -> Result<(), ServerFnError> {
-    printing.print(balloon_id);
-    Ok(())
+    // Spawned: a browser that disconnects halfway must not leave the ticket printing forever.
+    let printing = printing.0.clone();
+    tokio::spawn(async move { printing.print(balloon_id).await })
+        .await
+        .map_err(server_error)
 }
 
 #[cfg(feature = "server")]
