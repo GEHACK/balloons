@@ -29,6 +29,9 @@ const RETRY_DELAYS: [Duration; 3] = [
 /// automatically. Older ones wait for Print on their card.
 const AUTO_PRINT_WINDOW: f64 = 5.0 * 60.0;
 
+/// Stored while a ticket waits or prints, so one that a restart cuts off shows as failed.
+const INTERRUPTED: &str = "Bode restarted before this ticket was recorded as printed. Check the printer before reprinting.";
+
 /// The current time in unix seconds.
 fn unix_now() -> f64 {
     std::time::SystemTime::now()
@@ -63,11 +66,17 @@ impl Printing {
     }
 
     /// Queues a ticket, unless the balloon is already queued or printing.
-    pub fn print(&self, balloon_id: u32) {
-        if self.tracker.start_printing(balloon_id) {
-            // The receiver lives as long as `run`, which never returns.
-            let _ = self.queue.send(balloon_id);
+    pub async fn print(&self, balloon_id: u32) {
+        // In this order: the snapshot shows Printing over the marker, and the
+        // outcome is always recorded after it.
+        if !self.tracker.start_printing(balloon_id) {
+            return;
         }
+        if let Err(e) = self.store.record_failed(balloon_id, INTERRUPTED).await {
+            eprintln!("recording the queued ticket of balloon {balloon_id}: {e}");
+        }
+        // The receiver lives as long as `run`, which never returns.
+        let _ = self.queue.send(balloon_id);
     }
 
     /// Prints queued tickets and new balloons. Never returns: spawn it.
@@ -245,9 +254,9 @@ impl Printing {
                     continue;
                 }
             };
-            to_print(&snapshot.balloons, &new, unix_now(), &self.tracker.held())
-                .into_iter()
-                .for_each(|id| self.print(id));
+            for id in to_print(&snapshot.balloons, &new, unix_now(), &self.tracker.held()) {
+                self.print(id).await;
+            }
         }
     }
 }
