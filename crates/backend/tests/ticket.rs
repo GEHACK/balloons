@@ -45,6 +45,20 @@ fn renders_without_a_location() {
 }
 
 #[test]
+fn a_letter_with_a_tail_pushes_the_team_name_down() {
+    let renderer = Renderer::new();
+    let c = renderer.render(&ticket(), 576, None).unwrap();
+    let q = TicketData {
+        problem_label: "Q".into(),
+        ..ticket()
+    };
+    let q = renderer.render(&q, 576, None).unwrap();
+
+    // The Q's tail hangs 58 dots lower than the bottom of the C.
+    assert!(png_size(&q).1 > png_size(&c).1 + 50);
+}
+
+#[test]
 fn a_map_makes_the_ticket_taller() {
     let renderer = Renderer::new();
     let without = renderer.render(&ticket(), 576, None).unwrap();

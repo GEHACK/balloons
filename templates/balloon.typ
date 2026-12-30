@@ -111,7 +111,7 @@
     size: 110pt,
     weight: "bold",
     top-edge: "cap-height",
-    bottom-edge: "baseline",
+    bottom-edge: "bounds",
   )[#problem-letter]
 
   #v(2mm)
